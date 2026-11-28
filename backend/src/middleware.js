@@ -55,6 +55,7 @@ function errorHandler(err, _req, res, _next) {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, fields: err.fields });
   if (err.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ error: 'That record already exists.' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid request.' });
+  if (/^Sequelize(Connection|Host)/.test(err.name || '')) return res.status(503).json({ error: 'The database is temporarily unavailable. Please try again shortly.' });
   console.error(err);
   res.status(500).json({ error: 'Something went wrong on our side. Please try again.' });
 }

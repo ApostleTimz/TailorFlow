@@ -7,7 +7,7 @@ process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://user:pass@l
 const jwt = require('jsonwebtoken');
 const { config, validateConfig, isStrongSecret } = require('../src/lib/config');
 const { dateString, optionalDate, phoneSchema, passwordSchema, calendarRange, escapeLike } = require('../src/lib/validation');
-const { signToken } = require('../src/middleware');
+const { signToken, errorHandler } = require('../src/middleware');
 
 const productionEnv = {
   NODE_ENV: 'production', JWT_SECRET: crypto.randomBytes(32).toString('hex'), APP_URL: 'https://app.example.com', TRUST_PROXY: '1', DB_SYNC: 'false',
@@ -49,4 +49,14 @@ test('session tokens pin the algorithm, issuer, audience and token version', () 
   assert.equal(payload.ver, 3);
   assert.ok(payload.jti);
   assert.throws(() => jwt.verify(token, 'another-secret', { algorithms: ['HS256'] }), /invalid signature/);
+});
+
+test('database connection failures return 503 with a clear message', () => {
+  let status;
+  let payload;
+  const res = { status(s) { status = s; return this; }, json(p) { payload = p; return this; } };
+  const err = Object.assign(new Error('connect ETIMEDOUT'), { name: 'SequelizeConnectionError' });
+  errorHandler(err, {}, res, () => {});
+  assert.equal(status, 503);
+  assert.match(payload.error, /database/i);
 });
