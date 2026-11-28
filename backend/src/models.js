@@ -8,7 +8,7 @@ const ssl = process.env.DATABASE_SSL === 'true'
 const sequelize = new Sequelize(process.env.DATABASE_URL, {
   dialect: 'postgres',
   logging: false,
-  dialectOptions: Object.keys(ssl).length ? { ssl } : {},
+  dialectOptions: { connectionTimeoutMillis: 20000, ...(Object.keys(ssl).length ? { ssl } : {}) },
   define: { underscored: true },
 });
 
