@@ -21,9 +21,11 @@ Tables are created automatically for the initial launch. Database changes are al
 
 ## Email setup
 
-Set `APP_URL` to the public app origin. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` and `EMAIL_FROM` for verification and password reset emails. Local development without SMTP prints the verification code and reset links to the backend terminal. Production fails account email requests if SMTP is not configured. Verification codes expire after 10 minutes; reset links expire after one hour.
+Set `APP_URL` to the public app origin. Email delivery is required in both development and production; nothing is printed to the backend terminal. The backend uses the Brevo HTTPS API when `BREVO_API_KEY` is set (an existing Brevo `SMTP_KEY` is also accepted), otherwise it uses SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER` and `SMTP_PASSWORD`. `EMAIL_FROM` must be a sender verified in Brevo and may be written as `Name <email>`. Brevo rejects both API and SMTP requests from unrecognised IPs, so add the public IP of the server running the app in Brevo under **Security > Authorised IPs**; the backend error names the exact blocked IP when Brevo rejects a request. Verification codes expire after 10 minutes; reset links expire after one hour.
 
-Registration creates the business owner. Production always requires email verification before sign-in. Local development also requires verification by default; set `REQUIRE_EMAIL_VERIFICATION=false` to skip it locally. New owners receive a 6-digit code by email and must enter it before signing in; the code is printed in the backend terminal when SMTP is unset. The owner can create staff accounts from **Staff**; staff accounts belong to that owner’s business and share its scoped customer/order workspace. Set an initial password and deliver it to staff securely.
+Run `npm --prefix backend run email:check` after configuring email. It sends a test message to the configured sender and reports the exact IP to authorize if Brevo blocks the request. Signup stores the code before delivery, so once the IP is authorized the **Resend code** button on the verification screen sends a fresh code without creating another account.
+
+Registration creates the business owner. Production always requires email verification before sign-in. Local development also requires verification by default; set `REQUIRE_EMAIL_VERIFICATION=false` to skip it locally. New owners receive a 6-digit code by email and must enter it before signing in. If delivery fails, the account is still created and the verification screen offers **Resend code**, so a temporary Brevo problem does not force the user to sign up again. The owner can create staff accounts from **Staff**; staff accounts belong to that owner’s business and share its scoped customer/order workspace. Set an initial password and deliver it to staff securely.
 
 ## WhatsApp order notifications
 
@@ -57,7 +59,7 @@ Production requires `NODE_ENV=production`, a strong random `JWT_SECRET`, an HTTP
 
 Download the project CA certificate from the Aiven service overview and save it as `backend/certs/aiven-ca.pem`. Set `DATABASE_SSL=true` and `DATABASE_SSL_CA=certs/aiven-ca.pem`; keep `sslmode` out of `DATABASE_URL` so the Node client uses the configured CA instead of overriding it.
 
-For a fresh database, run the backend once with `DB_SYNC=true` to create base tables, then set `DB_SYNC=false` permanently. Migrations are tracked in `schema_migrations` and run automatically on startup; reruns only apply migrations that have not been recorded.
+For a fresh database, run the backend once with `DB_SYNC=true` to create base tables, then set `DB_SYNC=false` permanently. Migrations are tracked in `schema_migrations` and run automatically on startup; reruns only apply migrations that have not been recorded. The backend resolves IPv4 first and retries the initial database connection five times, because Aiven connections can be slow to establish; if the database is unreachable during a request, the API returns 503 instead of a generic 500.
 
 ## Deployment (single service)
 
