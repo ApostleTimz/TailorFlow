@@ -54,8 +54,20 @@ r.post('/register', wrap(async (req, res) => {
     await user.update({ emailVerifiedAt: new Date() });
     return res.status(201).json({ message: 'Account created. You can sign in now.', emailVerified: true });
   }
-  await sendVerificationEmail(user);
-  res.status(201).json({ message: 'Check your email for a 6-digit verification code before signing in.', emailVerified: false });
+  let emailSent = true;
+  try {
+    await sendVerificationEmail(user);
+  } catch (err) {
+    emailSent = false;
+    console.error(`[email] verification code was not delivered to ${user.email}: ${err.message}`);
+  }
+  res.status(201).json({
+    message: emailSent
+      ? 'Check your email for a 6-digit verification code before signing in.'
+      : 'Account created, but we could not email your code yet. Use "Resend code" on the next screen after checking your email address and mail settings.',
+    emailVerified: false,
+    emailSent,
+  });
 }));
 
 const loginSchema = z.object({ email: z.string().trim().toLowerCase().email('Enter a valid email address.'), password: z.string().min(1, 'Enter your password.') });
@@ -88,7 +100,12 @@ r.post('/resend-verification', wrap(async (req, res) => {
   const { email } = parse(z.object({ email: emailSchema }), req.body);
   const user = await User.findOne({ where: { email } });
   if (user && emailVerificationRequired() && !user.emailVerifiedAt) {
-    await sendVerificationEmail(user);
+    try {
+      await sendVerificationEmail(user);
+    } catch (err) {
+      console.error(`[email] verification code was not resent to ${user.email}: ${err.message}`);
+      throw new HttpError(502, `We could not send the code right now. ${err.message}`);
+    }
     await auditEvent(req, 'auth.verification_resent', { userId: user.id, businessId: user.businessId, entity: 'user', entityId: user.id });
   }
   res.json({ message: 'If that email needs verification, a new 6-digit code is on its way.' });
@@ -109,7 +126,7 @@ r.post('/reset-password', wrap(async (req, res) => {
   const d = parse(z.object({ token: z.string().min(20).max(200), password: passwordSchema }), req.body);
   const user = await findByToken(d.token, PURPOSES.reset);
   if (!user) throw new HttpError(400, 'That reset link is invalid or has expired.');
-  await user.update({ passwordHash: await bcrypt.hash(d.password, 12), tokenHash: null, tokenExpiresAt: null, tokenPurpose: null });
+  await user.update({ passwordHash: await bcrypt.hash(d.password, 12), emailVerifiedAt: user.emailVerifiedAt || new Date(), tokenHash: null, tokenExpiresAt: null, tokenPurpose: null });
   await user.increment('tokenVersion');
   await auditEvent(req, 'auth.password_reset', { userId: user.id, businessId: user.businessId, entity: 'user', entityId: user.id });
   res.json({ message: 'Password reset. You can now sign in.' });

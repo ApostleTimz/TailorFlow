@@ -145,7 +145,7 @@ export function Register() {
   const { error, busy, submit } = useSubmit(async (d) => {
     const result = await register(d);
     if (result.emailVerified) { await login({ email: d.email, password: d.password }); nav('/app'); }
-    else nav(`/verify-email?email=${encodeURIComponent(d.email)}&sent=1`);
+    else nav(`/verify-email?email=${encodeURIComponent(d.email)}&sent=${result.emailSent === false ? 0 : 1}`);
   });
   if (session) return <Navigate to="/app" replace />;
   const f = error?.fields || {};
@@ -168,7 +168,13 @@ export function VerifyEmail() {
   const params = new URLSearchParams(window.location.search);
   const initialEmail = params.get('email') || '';
   const [email, setEmail] = useState(initialEmail);
-  const [message, setMessage] = useState(params.get('sent') === '1' ? `We emailed a 6-digit code to ${initialEmail || 'your email address'}.` : '');
+  const [message, setMessage] = useState(
+    params.get('sent') === '1'
+      ? `We emailed a 6-digit code to ${initialEmail || 'your email address'}.`
+      : params.get('sent') === '0'
+        ? "We couldn't email your code yet. Check your email address, then use Resend code below."
+        : '',
+  );
   const [verified, setVerified] = useState(false);
   const [resendError, setResendError] = useState(null);
   const [resendBusy, setResendBusy] = useState(false);
