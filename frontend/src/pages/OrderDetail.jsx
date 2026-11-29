@@ -18,6 +18,8 @@ export default function OrderDetail() {
   const [rev, setRev] = useState(null);
   const [reason, setReason] = useState('');
   const [msg, setMsg] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [reminding, setReminding] = useState(false);
   const [showM, setShowM] = useState(false);
   const c = business.currency;
 
@@ -33,17 +35,27 @@ export default function OrderDetail() {
     if (await run(() => api(`/orders/${id}/payments`, { method: 'POST', body: { amountMinor: toMinor(amount), method, note } }))) { setAmount(''); setNote(''); }
   };
   const reverse = async (pid) => { if (await run(() => api(`/orders/${id}/payments/${pid}/reverse`, { method: 'POST', body: { reason } }))) { setRev(null); setReason(''); } };
+  const remind = async () => {
+    setNotice(null); setMsg(null); setReminding(true);
+    try {
+      const r = await api(`/orders/${id}/reminders/balance`, { method: 'POST', body: {} });
+      setNotice(r.sent ? 'Balance reminder sent on WhatsApp.' : `Reminder not sent (${r.reason || 'unavailable'}).`);
+    } catch (e) { setMsg(e); }
+    finally { setReminding(false); }
+  };
   const reversed = new Set(o.payments.map((p) => p.reversesId).filter(Boolean));
 
   return (
     <Page>
       <Link to={`/app/customers/${o.customer.id}`} className="mb-3 inline-block font-semibold text-bronze-700 hover:underline">Back to {o.customer.name}</Link>
       <PageHeader title={o.reference} sub={`${o.customer.name} · due ${date(o.dueDate)}`}>
+        {!closed && o.status !== 'delivered' && o.balanceMinor > 0 && <Button variant="ghost" onClick={remind} disabled={reminding}>{reminding ? 'Sending...' : 'Remind by WhatsApp'}</Button>}
         <Link to={`/app/orders/${id}/receipt`} className="rounded-full border border-bronze/70 px-5 py-2.5 font-semibold text-espresso hover:bg-bronze/10">Receipt / PDF</Link>
         <Badge tone={statusTone(o.status)}>{stageLabel(o.status)}</Badge>
         {!closed && o.status !== 'delivered' && <Button variant="danger" onClick={() => window.confirm('Cancel this order? Payments already recorded stay on file.') && run(() => api(`/orders/${id}`, { method: 'PATCH', body: { cancel: true } }))}>Cancel order</Button>}
       </PageHeader>
       <ErrorNote error={msg} />
+      {notice && <p className="mb-4 rounded-xl bg-ivory-200 p-3 text-sm text-charcoal" role="status">{notice}</p>}
 
       <section className="card mt-4">
         <h2 className="text-2xl">Garments</h2>

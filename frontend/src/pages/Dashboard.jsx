@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { useQuery } from '../api.js';
+import { api, useQuery } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { ChartCard, GroupedBarChart, LineChart } from '../charts.jsx';
 import { date, money } from '../lib.js';
-import { Empty, ErrorNote, LinkButton, Page, PageHeader, Spinner } from '../ui.jsx';
+import { Button, Empty, ErrorNote, LinkButton, Page, PageHeader, Spinner } from '../ui.jsx';
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 const monthLabel = (key) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' });
@@ -41,6 +41,8 @@ export default function Dashboard() {
   const { data, error, loading, reload } = useQuery('/dashboard');
   const trends = useQuery(`/dashboard/trends?months=${months}`);
   const { business, user } = useAuth();
+  const [reminding, setReminding] = useState(false);
+  const [reminderMsg, setReminderMsg] = useState(null);
   const c = business.currency;
   const trendData = trends.data;
   const labels = trendData?.months.map(monthLabel) || [];
@@ -55,14 +57,25 @@ export default function Dashboard() {
     ['Active orders', data.activeOrders], ['Customers', data.customers],
     ['Received this month', money(data.receivedThisMonthMinor, c)], ['Balances due', money(data.balancesDueMinor, c), `${data.unpaidOrders} unpaid order${data.unpaidOrders === 1 ? '' : 's'}`],
   ];
+  const remindAll = async () => {
+    setReminding(true); setReminderMsg(null);
+    try {
+      const r = await api('/orders/reminders/balance', { method: 'POST', body: {} });
+      setReminderMsg(`Sent ${r.sent} balance reminder${r.sent === 1 ? '' : 's'}${r.failed ? `, ${r.failed} failed` : ''}.`);
+      reload();
+    } catch (e) { setReminderMsg(e.message); }
+    finally { setReminding(false); }
+  };
   return (
     <Page>
       <PageHeader title={`Hello, ${user.name.split(' ')[0]}`} sub="Here is what needs your attention today.">
+        <Button variant="ghost" onClick={remindAll} disabled={reminding || !data?.unpaidOrders}>{reminding ? 'Sending...' : 'Remind unpaid customers'}</Button>
         <LinkButton to="/app/customers" variant="ghost">Add customer</LinkButton>
         <LinkButton to="/app/orders/new">Create order</LinkButton>
       </PageHeader>
       {loading && <Spinner />}
       <ErrorNote error={error} onRetry={reload} />
+      {reminderMsg && <p className="mb-4 rounded-xl bg-ivory-200 p-3 text-sm text-charcoal">{reminderMsg}</p>}
       {data && (
         <>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

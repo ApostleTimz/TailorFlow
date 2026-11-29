@@ -1,10 +1,11 @@
 const { Router } = require('express');
 const { z } = require('zod');
+const rateLimit = require('express-rate-limit');
 const { Op } = require('sequelize');
 const { sequelize, STAGES, METHODS, Business, Customer, Measurement, Order, OrderItem, Payment } = require('../models');
-const { HttpError, wrap, parse, requireAuth, audit, uuidParams } = require('../middleware');
-const { optionalDate, escapeLike } = require('../lib/validation');
-const { sendOrderNotification } = require('../lib/whatsapp');
+const { HttpError, wrap, parse, requireAuth, audit, uuidParams, clientKey } = require('../middleware');
+const { optionalDate, escapeLike, orderListQuery } = require('../lib/validation');
+const { sendOrderNotification, sendLifecycleNotification, normalizePhone } = require('../lib/whatsapp');
 
 const r = Router();
 r.use(requireAuth);
@@ -34,12 +35,29 @@ const deriveStatus = (items) => {
   return STAGES[Math.min(...idx)];
 };
 
+async function notify(event, order, business, req, meta = {}) {
+  let result;
+  try {
+    result = await sendLifecycleNotification(event, order, business);
+  } catch (err) {
+    console.error(`[whatsapp] failed to send ${event} for order ${order.reference}: ${err.message}`);
+    result = { sent: false, reason: 'failed' };
+  }
+  try {
+    await audit(req, `whatsapp.${event}`, 'order', order.id, { reference: order.reference, ...meta, ...result });
+  } catch (err) {
+    console.error(`[whatsapp] failed to audit ${event} for order ${order.reference}: ${err.message}`);
+  }
+  return result;
+}
+
 r.get('/', wrap(async (req, res) => {
+  const query = parse(orderListQuery, req.query);
   const where = { businessId: req.businessId };
-  const f = req.query.filter;
+  const f = query.filter;
   if (f === 'active') where.status = { [Op.notIn]: ['delivered', 'cancelled'] };
   else if (f === 'delivered' || f === 'cancelled') where.status = f;
-  const q = escapeLike(String(req.query.q || '').trim().slice(0, 60));
+  const q = escapeLike(query.q);
   if (q) where[Op.or] = [{ reference: { [Op.iLike]: `%${q}%` } }, { '$customer.name$': { [Op.iLike]: `%${q}%` } }];
   const orders = await Order.findAll({ where, include, order: [['dueDate', 'ASC NULLS LAST'], ['createdAt', 'DESC']], limit: 100 });
   res.json({ orders: orders.map(shape) });
@@ -55,9 +73,9 @@ const orderSchema = z.object({
     description: z.string().trim().max(500).optional().nullable().transform((v) => v || null),
     priceMinor: z.number().int().min(0).max(1_000_000_000),
     quantity: z.number().int().min(1).max(100).default(1),
-  })).min(1, 'Add at least one garment.').max(30),
-  deposit: z.object({ amountMinor: z.number().int().min(1).max(1_000_000_000), method: z.enum(METHODS) }).nullable().optional(),
-});
+  }).strict()).min(1, 'Add at least one garment.').max(30),
+  deposit: z.object({ amountMinor: z.number().int().min(1).max(1_000_000_000), method: z.enum(METHODS) }).strict().nullable().optional(),
+}).strict();
 
 r.post('/', wrap(async (req, res) => {
   const d = parse(orderSchema, req.body);
@@ -97,12 +115,54 @@ r.get('/:id', wrap(async (req, res) => {
   res.json({ order: shape(o) });
 }));
 
+const reminderSchema = z.object({
+  customerId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(20).default(10),
+}).strict();
+const reminderLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: Number(process.env.WHATSAPP_NOTIFICATION_LIMIT || 20),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many reminders. Please try again later.' },
+  keyGenerator: (req) => clientKey(req, 'notify'),
+});
+
+r.post('/reminders/balance', reminderLimiter, wrap(async (req, res) => {
+  const d = parse(reminderSchema, req.body || {});
+  const where = { businessId: req.businessId, status: { [Op.notIn]: ['delivered', 'cancelled'] } };
+  if (d.customerId) where.customerId = d.customerId;
+  const orders = await Order.findAll({ where, include, order: [['dueDate', 'ASC NULLS LAST']], limit: 200 });
+  const eligible = orders.map(shape).filter((o) => o.balanceMinor > 0 && normalizePhone(o.customer?.phone, process.env.WHATSAPP_DEFAULT_COUNTRY_CODE));
+  const selected = eligible.slice(0, d.limit);
+  const results = [];
+  for (let i = 0; i < selected.length; i += 5) {
+    const chunk = selected.slice(i, i + 5);
+    const settled = await Promise.allSettled(chunk.map((o) => notify('balance', o, req.business, req)));
+    settled.forEach((item, idx) => results.push({
+      reference: chunk[idx].reference,
+      sent: item.status === 'fulfilled' && item.value.sent === true,
+      reason: item.status === 'fulfilled' ? item.value.reason || null : 'failed',
+    }));
+  }
+  const sent = results.filter((r) => r.sent).length;
+  await audit(req, 'whatsapp.balance_reminders', 'order', null, { requested: selected.length, sent, failed: results.length - sent });
+  res.json({ eligible: eligible.length, sent, failed: results.length - sent, results });
+}));
+
+r.post('/:id/reminders/balance', reminderLimiter, wrap(async (req, res) => {
+  const o = shape(await load(req, req.params.id));
+  if (o.status === 'cancelled' || o.status === 'delivered') throw new HttpError(409, 'This order is closed.');
+  if (o.balanceMinor <= 0) return res.json({ sent: false, reason: 'no-balance' });
+  res.json(await notify('balance', o, req.business, req));
+}));
+
 r.patch('/:id', wrap(async (req, res) => {
   const d = parse(z.object({
     dueDate: orderSchema.shape.dueDate.optional(),
     notes: orderSchema.shape.notes.optional(),
     cancel: z.literal(true).optional(),
-  }).refine((v) => Object.keys(v).length > 0, 'Nothing to update.'), req.body);
+  }).strict().refine((v) => Object.keys(v).length > 0, 'Nothing to update.'), req.body);
   const o = await load(req, req.params.id);
   if (o.status === 'cancelled') throw new HttpError(409, 'This order is cancelled.');
   if (d.cancel && o.status === 'delivered') throw new HttpError(409, 'A delivered order cannot be cancelled.');
@@ -116,14 +176,14 @@ r.patch('/:id', wrap(async (req, res) => {
 }));
 
 r.patch('/:id/items/:itemId', wrap(async (req, res) => {
-  const { stage } = parse(z.object({ stage: z.enum(STAGES) }), req.body);
+  const { stage } = parse(z.object({ stage: z.enum(STAGES) }).strict(), req.body);
   const o = await load(req, req.params.id);
   if (o.status === 'cancelled' || o.status === 'delivered') throw new HttpError(409, 'This order can no longer be changed.');
   const item = o.items.find((i) => i.id === req.params.itemId);
   if (!item) throw new HttpError(404, 'Garment not found.');
   if (STAGES.indexOf(stage) < STAGES.indexOf(item.stage)) throw new HttpError(409, 'A garment cannot move backwards.');
+  const from = item.stage;
   await sequelize.transaction(async (transaction) => {
-    const from = item.stage;
     if (stage === 'delivered' && o.items.every((i) => i.id === item.id || i.stage === 'delivered')) {
       const paid = (await Payment.sum('amountMinor', { where: { orderId: o.id }, transaction })) || 0;
       if (o.totalMinor - paid > 0) throw new HttpError(400, 'Settle the balance before marking the order delivered.', { stage: 'Balance is still due.' });
@@ -132,14 +192,19 @@ r.patch('/:id/items/:itemId', wrap(async (req, res) => {
     await o.update({ status: deriveStatus(o.items) }, { transaction });
     await audit(req, 'order.stage', 'order', o.id, { itemId: item.id, from, to: stage }, transaction);
   });
-  res.json({ order: shape(await load(req, o.id, { include: [measurementInclude(req.businessId)] })) });
+  const updated = shape(await load(req, o.id, { include: [measurementInclude(req.businessId)] }));
+  const event = stage === 'delivered' && updated.status === 'delivered' ? 'delivered'
+    : stage === 'fitting' ? 'fitting'
+      : stage === 'ready' ? 'ready' : null;
+  if (event && from !== stage) notify(event, updated, req.business, req, { from, to: stage });
+  res.json({ order: updated });
 }));
 
 const paymentSchema = z.object({
   amountMinor: z.number({ invalid_type_error: 'Enter an amount.' }).int().min(1, 'Enter an amount above 0.').max(1_000_000_000),
   method: z.enum(METHODS, { errorMap: () => ({ message: 'Choose a payment method.' }) }),
   note: z.string().trim().max(300).optional().nullable().transform((v) => v || null),
-});
+}).strict();
 
 r.post('/:id/payments', wrap(async (req, res) => {
   const d = parse(paymentSchema, req.body);
@@ -156,7 +221,7 @@ r.post('/:id/payments', wrap(async (req, res) => {
 }));
 
 r.post('/:id/payments/:paymentId/reverse', wrap(async (req, res) => {
-  const { reason } = parse(z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(290) }), req.body);
+  const { reason } = parse(z.object({ reason: z.string().trim().min(3, 'Give a short reason.').max(290) }).strict(), req.body);
   await sequelize.transaction(async (transaction) => {
     const o = await Order.findOne({ where: { id: req.params.id, businessId: req.businessId }, transaction, lock: transaction.LOCK.UPDATE });
     if (!o) throw new HttpError(404, 'Order not found.');

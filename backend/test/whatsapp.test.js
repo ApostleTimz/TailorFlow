@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizePhone, buildOrderMessage, sendOrderNotification } = require('../src/lib/whatsapp');
+const { normalizePhone, buildOrderMessage, buildLifecycleMessage, sendOrderNotification, sendLifecycleNotification } = require('../src/lib/whatsapp');
 
 const order = {
   reference: 'TF-0001',
@@ -35,6 +35,46 @@ test('fully paid orders omit the balance from the message and use the paid templ
   assert.match(text, /Garments: 2 x Kaftan/);
   assert.match(text, /Delivery date: March 12, 2026/);
   assert.equal(buildOrderMessage({ ...order, balanceMinor: -500 }, { currency: 'NGN' }).template, 'order_paid_confirmation');
+});
+
+test('lifecycle messages use the right approved template variables', () => {
+  const business = { currency: 'NGN' };
+  assert.deepEqual(buildLifecycleMessage('fitting', order, business).parameters, ['Ada Okafor', 'TF-0001', 'March 12, 2026']);
+  assert.deepEqual(buildLifecycleMessage('ready', order, business).parameters, ['Ada Okafor', 'TF-0001', '₦15,000.00', 'March 12, 2026']);
+  assert.deepEqual(buildLifecycleMessage('due_soon', order, business).parameters, ['Ada Okafor', 'TF-0001', 'March 12, 2026', '₦15,000.00']);
+  assert.deepEqual(buildLifecycleMessage('balance', order, business).parameters, ['Ada Okafor', 'TF-0001', '₦15,000.00', 'March 12, 2026']);
+  assert.deepEqual(buildLifecycleMessage('delivered', { ...order, balanceMinor: 0 }, business).parameters, ['Ada Okafor', 'TF-0001']);
+  assert.equal(buildLifecycleMessage('delivered', { ...order, balanceMinor: 0 }, business).text.includes('Thank you'), true);
+  assert.equal(buildLifecycleMessage('unknown', order, business), null);
+});
+
+test('lifecycle notifications skip unconfigured templates and send approved ones', async () => {
+  const keys = ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_BALANCE_TEMPLATE_NAME', 'WHATSAPP_TEMPLATE_LANGUAGE'];
+  const saved = keys.map((k) => process.env[k]);
+  const originalFetch = global.fetch;
+  const originalInfo = console.info;
+  let call;
+  console.info = () => {};
+  try {
+    delete process.env.WHATSAPP_BALANCE_TEMPLATE_NAME;
+    assert.deepEqual(await sendLifecycleNotification('balance', order, { currency: 'NGN' }), { sent: false, reason: 'template-not-configured' });
+    process.env.WHATSAPP_ACCESS_TOKEN = 'test-token';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = 'test-phone-id';
+    process.env.WHATSAPP_BALANCE_TEMPLATE_NAME = 'order_balance_reminder';
+    process.env.WHATSAPP_TEMPLATE_LANGUAGE = 'en_US';
+    global.fetch = async (url, options) => {
+      call = { url, options };
+      return { ok: true, json: async () => ({ messages: [{ id: 'wamid.2' }] }) };
+    };
+    assert.deepEqual(await sendLifecycleNotification('balance', order, { currency: 'NGN' }), { sent: true, messageId: 'wamid.2' });
+    const body = JSON.parse(call.options.body);
+    assert.equal(body.template.name, 'order_balance_reminder');
+    assert.deepEqual(body.template.components[0].parameters.map((p) => p.text), ['Ada Okafor', 'TF-0001', '₦15,000.00', 'March 12, 2026']);
+  } finally {
+    global.fetch = originalFetch;
+    console.info = originalInfo;
+    keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; });
+  }
 });
 
 test('notifications are skipped safely when the provider is not configured', async () => {
