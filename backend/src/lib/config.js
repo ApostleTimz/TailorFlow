@@ -24,9 +24,11 @@ function validateConfig(env = process.env) {
   }
   if (production && !appOrigin.startsWith('https://')) throw new Error('APP_URL must use https in production.');
   const trustProxy = env.TRUST_PROXY === undefined || env.TRUST_PROXY === '' ? 0 : Number(env.TRUST_PROXY);
-  if (!Number.isInteger(trustProxy) || trustProxy < 0) throw new Error('TRUST_PROXY must be a non-negative integer.');
+  if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 5) throw new Error('TRUST_PROXY must be an integer between 0 and 5.');
+  const sessionTtlMs = env.SESSION_TTL_MS === undefined || env.SESSION_TTL_MS === '' ? 24 * 3600 * 1000 : Number(env.SESSION_TTL_MS);
+  if (!Number.isFinite(sessionTtlMs) || sessionTtlMs < 5 * 60 * 1000 || sessionTtlMs > 7 * 24 * 3600 * 1000) throw new Error('SESSION_TTL_MS must be between 5 minutes and 7 days.');
   const dbSync = env.DB_SYNC === 'true' || (!production && env.DB_SYNC !== 'false');
-  return { nodeEnv, production, jwtSecret, appOrigin, trustProxy, dbSync };
+  return { nodeEnv, production, jwtSecret, appOrigin, trustProxy, sessionTtlMs, dbSync };
 }
 
 const config = validateConfig();

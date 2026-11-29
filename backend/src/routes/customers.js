@@ -3,7 +3,7 @@ const { z } = require('zod');
 const { Op } = require('sequelize');
 const { sequelize, Customer, Measurement, MeasurementDesign, Order, OrderItem, Payment } = require('../models');
 const { TEMPLATES, UNITS } = require('../measurements');
-const { phoneSchema, escapeLike } = require('../lib/validation');
+const { phoneSchema, escapeLike, customerListQuery } = require('../lib/validation');
 const { HttpError, wrap, parse, requireAuth, audit, uuidParams } = require('../middleware');
 
 const r = Router();
@@ -17,7 +17,7 @@ const customerSchema = z.object({
   email: z.string().trim().toLowerCase().max(254).email('Enter a valid email.').optional().nullable().or(z.literal('')).transform((v) => v || null),
   address: opt(300),
   notes: opt(2000),
-});
+}).strict();
 
 const find = async (req) => {
   const c = await Customer.findOne({ where: { id: req.params.id, businessId: req.businessId } });
@@ -26,8 +26,9 @@ const find = async (req) => {
 };
 
 r.get('/', wrap(async (req, res) => {
-  const where = { businessId: req.businessId, archived: req.query.archived === '1' };
-  const q = escapeLike(String(req.query.q || '').trim().slice(0, 60));
+  const query = parse(customerListQuery, req.query);
+  const where = { businessId: req.businessId, archived: query.archived === '1' };
+  const q = escapeLike(query.q);
   if (q) where[Op.or] = [{ name: { [Op.iLike]: `%${q}%` } }, { phone: { [Op.iLike]: `%${q}%` } }];
   res.json({ customers: await Customer.findAll({ where, order: [['name', 'ASC']], limit: 200 }) });
 }));
@@ -42,10 +43,10 @@ r.post('/', wrap(async (req, res) => {
 r.get('/:id', wrap(async (req, res) => {
   const customer = await find(req);
   const [measurements, orders] = await Promise.all([
-    Measurement.findAll({ where: { customerId: customer.id, businessId: req.businessId }, include: [{ model: MeasurementDesign, as: 'designs' }], order: [['createdAt', 'DESC'], [{ model: MeasurementDesign, as: 'designs' }, 'position', 'ASC']] }),
+    Measurement.findAll({ where: { customerId: customer.id, businessId: req.businessId }, include: [{ model: MeasurementDesign, as: 'designs' }], order: [['createdAt', 'DESC'], [{ model: MeasurementDesign, as: 'designs' }, 'position', 'ASC']], limit: 100 }),
     Order.findAll({
       where: { customerId: customer.id, businessId: req.businessId }, order: [['createdAt', 'DESC']],
-      include: [{ model: OrderItem, as: 'items', separate: true }, { model: Payment, as: 'payments', separate: true }],
+      include: [{ model: OrderItem, as: 'items', separate: true }, { model: Payment, as: 'payments', separate: true }], limit: 200,
     }),
   ]);
   const summarised = orders.map((o) => {
@@ -77,13 +78,16 @@ for (const [path, value] of [['archive', true], ['restore', false]]) {
 const measureSchema = z.object({
   gender: z.enum(['male', 'female'], { errorMap: () => ({ message: 'Choose male or female measurements.' }) }),
   unit: z.enum(UNITS),
-  values: z.record(z.number({ invalid_type_error: 'Use numbers only.' }).finite().positive('Must be above 0.')),
+  values: z.record(z.number({ invalid_type_error: 'Use numbers only.' }).finite().positive('Must be above 0.'))
+    .superRefine((values, ctx) => {
+      if (Object.keys(values).length > 60) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter 60 measurements or fewer.' });
+    }),
   notes: opt(1000),
-});
+}).strict();
 
 r.get('/:id/measurements', wrap(async (req, res) => {
   const c = await find(req);
-  res.json({ measurements: await Measurement.findAll({ where: { customerId: c.id, businessId: req.businessId }, include: [{ model: MeasurementDesign, as: 'designs' }], order: [['createdAt', 'DESC'], [{ model: MeasurementDesign, as: 'designs' }, 'position', 'ASC']] }) });
+  res.json({ measurements: await Measurement.findAll({ where: { customerId: c.id, businessId: req.businessId }, include: [{ model: MeasurementDesign, as: 'designs' }], order: [['createdAt', 'DESC'], [{ model: MeasurementDesign, as: 'designs' }, 'position', 'ASC']], limit: 100 }) });
 }));
 
 r.post('/:id/measurements', wrap(async (req, res) => {

@@ -21,13 +21,27 @@ const phoneSchema = z.string().trim().max(30).refine((v) => {
 
 const passwordSchema = z.string().min(8, 'Use at least 8 characters.').max(72, 'Use 72 characters or fewer.')
   .refine((v) => Buffer.byteLength(v, 'utf8') <= 72, 'Use 72 bytes or fewer.')
+  .refine((v) => /[a-z]/i.test(v) && /\d/.test(v), 'Include at least one letter and one number.')
   .refine((v) => !COMMON_PASSWORDS.has(v.toLowerCase().trim()), 'Choose a less common password.');
 
-const calendarRange = z.object({ start: dateString, end: dateString }).superRefine((v, ctx) => {
+const customerListQuery = z.object({
+  q: z.string().trim().max(60).optional().default(''),
+  archived: z.enum(['0', '1']).optional(),
+}).strict();
+
+const orderListQuery = z.object({
+  q: z.string().trim().max(60).optional().default(''),
+  filter: z.enum(['active', 'delivered', 'cancelled']).optional(),
+}).strict();
+
+const calendarRange = z.object({ start: dateString, end: dateString }).strict().superRefine((v, ctx) => {
   if (v.start > v.end) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['start'], message: 'Start date must be before the end date.' });
   if ((Date.parse(v.end) - Date.parse(v.start)) / 864e5 > 366) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['end'], message: 'Choose a range of one year or less.' });
 });
 
 const escapeLike = (value) => String(value).replace(/[\\%_]/g, '\\$&');
 
-module.exports = { dateString, optionalDate, phoneSchema, passwordSchema, calendarRange, escapeLike };
+module.exports = {
+  dateString, optionalDate, phoneSchema, passwordSchema, customerListQuery,
+  orderListQuery, calendarRange, escapeLike,
+};

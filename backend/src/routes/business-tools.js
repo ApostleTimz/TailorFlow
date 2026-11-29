@@ -14,7 +14,7 @@ const expenseSchema = z.object({
   amountMinor: z.number().int().positive().max(1_000_000_000),
   category: z.string().trim().max(80).optional().nullable(),
   spentAt: dateString,
-});
+}).strict();
 const inventorySchema = z.object({
   name: z.string().trim().min(2).max(120),
   sku: z.string().trim().max(60).optional().nullable(),
@@ -22,7 +22,7 @@ const inventorySchema = z.object({
   unit: z.string().trim().min(1).max(30),
   reorderAt: z.number().min(0).max(1_000_000),
   unitCostMinor: z.number().int().min(0).max(1_000_000_000),
-});
+}).strict();
 const inventoryPatchSchema = inventorySchema.partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update.');
 
 r.get('/expenses', wrap(async (req, res) => res.json({ expenses: await Expense.findAll({ where: { businessId: req.businessId }, order: [['spentAt', 'DESC'], ['createdAt', 'DESC']], limit: 500 }) })));
@@ -41,7 +41,7 @@ r.delete('/expenses/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-r.get('/inventory', wrap(async (req, res) => res.json({ items: await InventoryItem.findAll({ where: { businessId: req.businessId }, order: [['name', 'ASC']] }) })));
+r.get('/inventory', wrap(async (req, res) => res.json({ items: await InventoryItem.findAll({ where: { businessId: req.businessId }, order: [['name', 'ASC']], limit: 500 }) })));
 
 r.post('/inventory', wrap(async (req, res) => {
   const item = await InventoryItem.create({ ...parse(inventorySchema, req.body), businessId: req.businessId });

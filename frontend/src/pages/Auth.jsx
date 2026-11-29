@@ -155,7 +155,7 @@ export function Register() {
         <Field label="Business name" error={f.businessName}><input className="input" name="businessName" autoComplete="organization" required /></Field>
         <Field label="Your name" error={f.name}><input className="input" name="name" autoComplete="name" required /></Field>
         <Field label="Email address" error={f.email}><input className="input" name="email" type="email" autoComplete="email" required /></Field>
-        <PasswordField label="Password" error={f.password} hint="At least 8 characters." name="password" autoComplete="new-password" required />
+        <PasswordField label="Password" error={f.password} hint="At least 8 characters, with a letter and a number." name="password" autoComplete="new-password" required />
         <Field label="Currency for prices and payments" error={f.currency}><select className="input" name="currency" defaultValue="NGN">{CURRENCIES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select></Field>
         {error && !Object.keys(f).length && <ErrorNote error={error} />}
         <Button disabled={busy}>{busy ? 'Creating account...' : 'Create account'}</Button>
@@ -208,7 +208,8 @@ export function VerifyEmail() {
 }
 
 export function AccountAction({ mode }) {
-  const token = new URLSearchParams(window.location.search).get('token');
+  const hash = new URLSearchParams(window.location.hash.slice(1));
+  const token = hash.get('token') || new URLSearchParams(window.location.search).get('token');
   const [message, setMessage] = useState('');
   const { error, busy, submit } = useSubmit(async (d) => {
     const r = await api(mode === 'forgot' ? '/auth/forgot-password' : '/auth/reset-password', { method: 'POST', body: mode === 'forgot' ? d : { ...d, token } });
@@ -218,7 +219,7 @@ export function AccountAction({ mode }) {
   return <Shell title={title} sub="TailorFlow account security." foot={<Link className="font-semibold text-bronze-700 underline" to="/login">Back to sign in</Link>}>
     {message && <p className="mb-4 rounded-xl bg-green-50 p-3 text-green-900">{message}</p>}
     <form onSubmit={submit} className="grid gap-4" noValidate>
-      {mode === 'forgot' ? <Field label="Email address"><input className="input" name="email" type="email" required /></Field> : <PasswordField label="New password" hint="At least 8 characters." name="password" autoComplete="new-password" minLength="8" required />}
+      {mode === 'forgot' ? <Field label="Email address"><input className="input" name="email" type="email" required /></Field> : <PasswordField label="New password" hint="At least 8 characters, with a letter and a number." name="password" autoComplete="new-password" minLength="8" required />}
       {error && <ErrorNote error={error} />}<Button disabled={busy}>{busy ? 'Please wait...' : mode === 'forgot' ? 'Send reset link' : 'Reset password'}</Button>
     </form>
   </Shell>;
