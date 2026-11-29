@@ -5,10 +5,26 @@ const { config } = require('./lib/config');
 const ssl = process.env.DATABASE_SSL === 'true'
   ? { require: true, rejectUnauthorized: true, ca: process.env.DATABASE_SSL_CA ? fs.readFileSync(process.env.DATABASE_SSL_CA, 'utf8') : undefined }
   : {};
+const toInt = (value, fallback) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+};
+
 const sequelize = new Sequelize(process.env.DATABASE_URL, {
   dialect: 'postgres',
   logging: false,
-  dialectOptions: { connectionTimeoutMillis: 20000, ...(Object.keys(ssl).length ? { ssl } : {}) },
+  pool: {
+    max: Math.max(1, toInt(process.env.DB_POOL_MAX, 3)),
+    min: 0,
+    acquire: 20000,
+    idle: 10000,
+  },
+  dialectOptions: {
+    connectionTimeoutMillis: 20000,
+    ...(Object.keys(ssl).length ? { ssl } : {}),
+    statement_timeout: toInt(process.env.DB_STATEMENT_TIMEOUT_MS, 15000),
+    idle_in_transaction_session_timeout: toInt(process.env.DB_IDLE_TX_TIMEOUT_MS, 15000),
+  },
   define: { underscored: true },
 });
 

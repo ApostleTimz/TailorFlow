@@ -43,29 +43,37 @@ In Meta Business Manager, create a WhatsApp Business number, get its Phone Numbe
 
 Set `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` in `backend/.env`. Without them, development prints the message to the backend terminal; production logs that delivery is not configured. Delivery is fire-and-forget: a provider failure, missing phone number or missing credentials never blocks or rolls back the order. There is no retry queue yet, so failed messages must be resent manually.
 
+Lifecycle messages use the same Cloud API. Approve these templates with the language in `WHATSAPP_TEMPLATE_LANGUAGE` and set the matching env var; while a name is blank that message is skipped and development prints a preview:
+
+- `WHATSAPP_FITTING_TEMPLATE_NAME` — `Hi {{1}}, order {{2}} is ready for fitting. Delivery date: {{3}}.` (sent when a garment moves to Fitting).
+- `WHATSAPP_READY_TEMPLATE_NAME` — `Hi {{1}}, order {{2}} is ready for collection. Balance: {{3}}. Delivery date: {{4}}.` (sent when a garment moves to Ready).
+- `WHATSAPP_DELIVERED_TEMPLATE_NAME` — `Hi {{1}}, order {{2}} has been delivered. Thank you for choosing TailorFlow.` (sent when the whole order is delivered).
+
+`WHATSAPP_BALANCE_TEMPLATE_NAME` uses `Hi {{1}}, order {{2}} still has a balance of {{3}}. Delivery date: {{4}}.` and powers the **Remind by WhatsApp** button on an order and **Remind unpaid customers** on the dashboard; the dashboard sends at most 20 reminders per click. `WHATSAPP_DUE_SOON_TEMPLATE_NAME` uses `Hi {{1}}, order {{2}} is due on {{3}}. Balance: {{4}}.`. A background pass runs every six hours (`WHATSAPP_REMINDER_INTERVAL_MS`, minimum one hour) and messages open orders due within `WHATSAPP_DUE_WINDOW_DAYS` (default 7); each order and due date is messaged only once, and `WHATSAPP_REMINDERS_ENABLED=false` turns the pass off.
+
 ## Measurement design images
 
 When taking measurements, the tailor can attach up to three JPEG, PNG or WebP images (2 MB each) to that measurement version. Images are stored on disk under `UPLOAD_DIR` (default `backend/uploads`) and are only downloadable through authenticated, business-scoped routes. Saved images can be viewed or removed from the customer’s measurement history. Point `UPLOAD_DIR` at a persistent volume in production; local uploads are ignored by Git.
 
 ## Security notes
 
-The backend validates every write with Zod regardless of frontend checks: real calendar dates, phone/WhatsApp numbers, payment and inventory amounts, passwords (including a common-password denylist and bcrypt's 72-byte limit), measurement values, and bounded date ranges for the calendar. Search terms escape SQL `LIKE` wildcards, and all queries remain scoped to the authenticated business.
+The backend validates every write with strict Zod schemas regardless of frontend checks: real calendar dates, phone/WhatsApp numbers, payment and inventory amounts, passwords (letter + number, common-password denylist, bcrypt's 72-byte limit), measurement values, and bounded date ranges for the calendar. Query strings and uploaded image counts are bounded too. Search terms escape SQL `LIKE` wildcards, all queries use Sequelize with scoped `businessId` filters, raw SQL is limited to static statements, and upload filenames are generated server-side.
 
-Sessions use HS256 JWTs with issuer/audience claims, no hardcoded fallback secret, and a backend-side token version that is rotated on password reset. Verification and reset tokens are purpose-bound, hashed, and single-use; an unverified account gets the same sign-in error as a bad password. Failed sign-ins are rate limited per IP and email, other API routes have a separate limit, authenticated responses are `no-store`, and state-changing requests must come from the configured `APP_URL` origin. Security-relevant events are written to the audit log.
+Sessions use HS256 JWTs with issuer/audience claims, an access-token type, a 24-hour lifetime (`SESSION_TTL_MS`), no hardcoded fallback secret, and a backend-side token version rotated on logout and password reset. Verification and reset tokens are purpose-bound, single-use, and stored as HMAC hashes; six-digit codes are compared in constant time, and reset tokens travel in a URL fragment instead of a query string. Email failures never reveal provider details to clients, and an unverified account gets the same sign-in error as a bad password. Failed sign-ins are limited per IP and email plus a per-IP auth ceiling; manual WhatsApp reminders have their own hourly limit, and other API routes use a separate limit. Authenticated responses are `no-store`, state-changing requests with a cookie require a matching `Origin`, and security-relevant events are written to the audit log.
 
-Production requires `NODE_ENV=production`, a strong random `JWT_SECRET`, an HTTPS `APP_URL`, and database TLS with certificate verification (set `DATABASE_SSL_CA` if you use a private CA). A missing or weak secret, invalid `APP_URL`, or invalid `TRUST_PROXY` stops startup. Local development generates an ephemeral secret when `JWT_SECRET` is unset, so sessions are invalidated on restart.
+Production requires `NODE_ENV=production`, a strong random `JWT_SECRET`, an HTTPS `APP_URL`, and database TLS with certificate verification (set `DATABASE_SSL_CA` if you use a private CA). A missing or weak secret, invalid `APP_URL`, `TRUST_PROXY` outside 0–5, or `SESSION_TTL_MS` outside 5 minutes–7 days stops startup. Request bodies are capped at 16 KB for auth, 64 KB for other JSON, and 10 MB for image uploads; URLs are capped at 4 KB with at most 20 query parameters, and the HTTP server applies request/header/keep-alive timeouts. Local development generates an ephemeral secret when `JWT_SECRET` is unset, so sessions are invalidated on restart.
 
 ## Aiven PostgreSQL setup
 
 Download the project CA certificate from the Aiven service overview and save it as `backend/certs/aiven-ca.pem`. Set `DATABASE_SSL=true` and `DATABASE_SSL_CA=certs/aiven-ca.pem`; keep `sslmode` out of `DATABASE_URL` so the Node client uses the configured CA instead of overriding it.
 
-For a fresh database, run the backend once with `DB_SYNC=true` to create base tables, then set `DB_SYNC=false` permanently. Migrations are tracked in `schema_migrations` and run automatically on startup; reruns only apply migrations that have not been recorded. The backend resolves IPv4 first and retries the initial database connection five times, because Aiven connections can be slow to establish; if the database is unreachable during a request, the API returns 503 instead of a generic 500.
+For a fresh database, run the backend once with `DB_SYNC=true` to create base tables, then set `DB_SYNC=false` permanently. Migrations are tracked in `schema_migrations` and run automatically on startup; reruns only apply migrations that have not been recorded. The backend resolves IPv4 first and retries the initial database connection five times, because Aiven connections can be slow to establish; if the database is unreachable during a request, the API returns 503 instead of a generic 500. For small Aiven plans, keep `DB_POOL_MAX` low (default 3), use PgBouncer/pooler URLs when running multiple app instances, and keep `DB_STATEMENT_TIMEOUT_MS`/`DB_IDLE_TX_TIMEOUT_MS` enabled to shed runaway or idle transactions before they exhaust service memory.
 
 ## Deployment (single service)
 
 `npm run install:all && npm run build && npm start` serves the API and built site from one Express process. Or use the included `Dockerfile`.
 
-Set `NODE_ENV=production`, a random `JWT_SECRET` of at least 32 characters (see security notes), `DATABASE_URL`, an HTTPS `APP_URL`, `DB_SYNC=false`, SMTP settings, WhatsApp settings if order notifications are enabled, `DATABASE_SSL=true` with `DATABASE_SSL_CA` if needed, `UPLOAD_DIR` on a persistent volume, and `TRUST_PROXY` to the exact number of trusted proxy hops. Serve over HTTPS (login cookies are secure in production).
+Set `NODE_ENV=production`, a random `JWT_SECRET` of at least 32 characters (see security notes), `DATABASE_URL`, an HTTPS `APP_URL`, `DB_SYNC=false`, SMTP settings, WhatsApp settings if order notifications are enabled, `DATABASE_SSL=true` with `DATABASE_SSL_CA` if needed, `UPLOAD_DIR` on a persistent volume, and `TRUST_PROXY` to the exact number of trusted proxy hops (0–5). Review `SESSION_TTL_MS`, `AUTH_RATE_LIMIT`, `AUTH_IP_RATE_LIMIT` and `WHATSAPP_NOTIFICATION_LIMIT` for your traffic. Serve over HTTPS (login cookies are secure in production).
 
 ## Tests
 
