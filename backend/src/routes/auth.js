@@ -13,7 +13,7 @@ const r = Router();
 const CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'KES', 'ZAR', 'CAD', 'AUD'];
 const PURPOSES = { verify: 'verify_email', reset: 'password_reset' };
 const VERIFICATION_CODE_TTL_MS = 10 * 60 * 1000;
-const cookieOpts = { httpOnly: true, sameSite: 'strict', secure: config.production, maxAge: config.sessionTtlMs, path: '/' };
+const cookieOpts = { httpOnly: true, sameSite: config.cookieSameSite, secure: config.production, maxAge: config.sessionTtlMs, path: '/' };
 const BCRYPT_ROUNDS = 10;
 const DUMMY = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
 const strict = (shape) => z.object(shape).strict();

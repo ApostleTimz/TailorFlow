@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 
+const API_BASE = String(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const CREDENTIALS = API_BASE ? 'include' : 'same-origin';
+const apiUrl = (path) => `${API_BASE}/api${path}`;
+
 export class ApiError extends Error {
   constructor(message, status, fields) { super(message); this.status = status; this.fields = fields || {}; }
 }
@@ -7,7 +11,7 @@ export class ApiError extends Error {
 export async function api(path, { method = 'GET', body } = {}) {
   let res;
   try {
-    res = await fetch('/api' + path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    res = await fetch(apiUrl(path), { method, credentials: CREDENTIALS, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   } catch { throw new ApiError('No connection. Check your internet and try again.', 0); }
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }

@@ -10,6 +10,10 @@ Tailoring business management: customers, measurements, orders, payments, expens
 - `backend/` — Express API, Sequelize models, migrations, routes, tests, and local uploads in `backend/uploads/`.
 - Root — install/build/start scripts, `.env.example`, `Dockerfile`, and documentation.
 
+Frontend configuration lives in `frontend/.env.local` (copy `frontend/.env.local.example`). `VITE_API_URL` is the API origin with no trailing `/api`; leave it blank to call the same Express service at `/api`. `VITE_API_PROXY_TARGET` sets the Vite dev proxy target, `VITE_APP_NAME` sets the browser title/description, and `VITE_APP_URL` is the public frontend URL used for canonical/Open Graph metadata. Only `VITE_*` values are exposed to the browser; backend secrets stay in `backend/.env`.
+
+Deployed frontend: `https://tailor-flow-psi.vercel.app/`. On Vercel set `VITE_APP_URL=https://tailor-flow-psi.vercel.app/` and `VITE_API_URL=<backend API origin>` (no trailing `/api`). Because `VITE_*` values are inlined at build time, you must redeploy after changing them. A backend on `localhost:4000` is not reachable from Vercel; expose it publicly first, for example with `cloudflared tunnel --url http://localhost:4000`, then use the printed `https://*.trycloudflare.com` URL. Quick Tunnel URLs are temporary and change whenever the tunnel restarts, so use a permanent host or named tunnel for production. On the deployed backend set `APP_URL=https://tailor-flow-psi.vercel.app`, `NODE_ENV=production`, and `COOKIE_SAMESITE=none`, because the frontend and API are on different sites; the API cookie is Secure in production and CORS only allows the configured `APP_URL`. Add `APP_ALLOWED_ORIGINS=http://localhost:5173` while presenting from localhost too; leave it empty when only the Vercel frontend should be allowed.
+
 ## Run locally
 
 1. Install Node 18+ and PostgreSQL, then create the database: `createdb tailorflow`.

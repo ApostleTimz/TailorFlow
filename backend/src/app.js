@@ -47,6 +47,27 @@ app.use((req, res, next) => {
 });
 app.use(express.urlencoded({ extended: false, limit: '16kb', parameterLimit: 20 }));
 
+const allowedOrigin = (value) => {
+  try {
+    const origin = new URL(value).origin;
+    return config.allowedOrigins.has(origin) ? origin : null;
+  } catch { return null; }
+};
+app.use('/api', (req, res, next) => {
+  const origin = allowedOrigin(req.get('origin'));
+  if (origin) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Access-Control-Allow-Credentials', 'true');
+    res.set('Vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS') {
+    res.set('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type');
+    return res.status(204).end();
+  }
+  return next();
+});
+
 app.use('/api', (req, _res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   const origin = req.get('origin');
@@ -58,7 +79,7 @@ app.use('/api', (req, _res, next) => {
     return next();
   }
   try {
-    if (new URL(origin).origin !== config.appOrigin) return next(new HttpError(403, 'Cross-site request blocked.'));
+    if (!config.allowedOrigins.has(new URL(origin).origin)) return next(new HttpError(403, 'Cross-site request blocked.'));
   } catch {
     return next(new HttpError(400, 'Invalid origin.'));
   }

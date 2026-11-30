@@ -15,7 +15,7 @@ const {
 const { signToken, errorHandler, clientKey } = require('../src/middleware');
 
 const productionEnv = {
-  NODE_ENV: 'production', JWT_SECRET: crypto.randomBytes(32).toString('hex'), APP_URL: 'https://app.example.com', TRUST_PROXY: '1', DB_SYNC: 'false',
+  NODE_ENV: 'production', JWT_SECRET: crypto.randomBytes(32).toString('hex'), APP_URL: 'https://app.example.com', TRUST_PROXY: '1', COOKIE_SAMESITE: 'none', DB_SYNC: 'false',
 };
 
 test('production configuration fails closed on weak secrets and plain HTTP', () => {
@@ -28,6 +28,11 @@ test('production configuration fails closed on weak secrets and plain HTTP', () 
   assert.throws(() => validateConfig({ ...productionEnv, TRUST_PROXY: '6' }), /TRUST_PROXY/);
   assert.throws(() => validateConfig({ ...productionEnv, SESSION_TTL_MS: '60000' }), /SESSION_TTL_MS/);
   assert.equal(validateConfig({ ...productionEnv, SESSION_TTL_MS: '3600000' }).sessionTtlMs, 3600000);
+  assert.equal(validateConfig(productionEnv).cookieSameSite, 'none');
+  assert.equal(validateConfig({ ...productionEnv, APP_ALLOWED_ORIGINS: 'http://localhost:5173,https://admin.example.com' }).allowedOrigins.size, 3);
+  assert.throws(() => validateConfig({ ...productionEnv, APP_ALLOWED_ORIGINS: 'http://admin.example.com' }), /APP_ALLOWED_ORIGINS/);
+  assert.throws(() => validateConfig({ ...productionEnv, COOKIE_SAMESITE: 'bogus' }), /COOKIE_SAMESITE/);
+  assert.throws(() => validateConfig({ NODE_ENV: 'development', APP_URL: 'http://localhost:5173', COOKIE_SAMESITE: 'none' }), /COOKIE_SAMESITE/);
   const dev = validateConfig({ NODE_ENV: 'development', APP_URL: 'http://localhost:5173' });
   assert.equal(dev.production, false);
   assert.equal(isStrongSecret(dev.jwtSecret), true);
