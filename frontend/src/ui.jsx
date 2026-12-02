@@ -13,11 +13,14 @@ export const btn = (v = 'primary', extra = '') =>
 export const Button = ({ variant, className, ...p }) => <motion.button whileTap={{ scale: 0.97 }} className={btn(variant, className)} {...p} />;
 export const LinkButton = ({ variant, className, ...p }) => <Link className={btn(variant, className)} {...p} />;
 
+import { cloneElement, isValidElement } from 'react';
+
 export function Field({ label, error, hint, children }) {
+  const child = isValidElement(children) ? cloneElement(children, { 'aria-invalid': error ? 'true' : undefined }) : children;
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-semibold text-espresso">{label}</span>
-      {children}
+      {child}
       {hint && !error && <span className="mt-1 block text-sm text-charcoal/70">{hint}</span>}
       {error && <span className="mt-1 block text-sm text-red-800" role="alert">{error}</span>}
     </label>

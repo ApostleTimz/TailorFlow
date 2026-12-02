@@ -30,7 +30,12 @@ r.get('/', wrap(async (req, res) => {
   const where = { businessId: req.businessId, archived: query.archived === '1' };
   const q = escapeLike(query.q);
   if (q) where[Op.or] = [{ name: { [Op.iLike]: `%${q}%` } }, { phone: { [Op.iLike]: `%${q}%` } }];
-  res.json({ customers: await Customer.findAll({ where, order: [['name', 'ASC']], limit: 200 }) });
+  const limit = query.limit || 30;
+  if (query.cursor) where.name = { ...(where.name || {}), [Op.gt]: query.cursor };
+  const rows = await Customer.findAll({ where, order: [['name', 'ASC']], limit: limit + 1 });
+  const hasMore = rows.length > limit;
+  const customers = hasMore ? rows.slice(0, limit) : rows;
+  res.json({ customers, nextCursor: hasMore ? customers[customers.length - 1].name : null });
 }));
 
 r.post('/', wrap(async (req, res) => {

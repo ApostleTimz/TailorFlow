@@ -3,13 +3,14 @@ const bcrypt = require('bcryptjs');
 const { z } = require('zod');
 const { Op } = require('sequelize');
 const { sequelize, Business, User } = require('../models');
-const { HttpError, wrap, parse, requireAuth, optionalAuth, signToken, auditEvent } = require('../middleware');
+const { HttpError, wrap, parse, requireAuth, optionalAuth, signToken, auditEvent, uuidParams } = require('../middleware');
 const { config } = require('../lib/config');
 const { passwordSchema } = require('../lib/validation');
 const { createToken, createVerificationCode, tokenHash, safeEqual } = require('../lib/tokens');
 const { sendAccountEmail, sendVerificationCode } = require('../lib/email');
 
 const r = Router();
+uuidParams(r, 'id');
 const CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'KES', 'ZAR', 'CAD', 'AUD'];
 const PURPOSES = { verify: 'verify_email', reset: 'password_reset' };
 const VERIFICATION_CODE_TTL_MS = 10 * 60 * 1000;
@@ -18,6 +19,7 @@ const BCRYPT_ROUNDS = 10;
 const DUMMY = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
 const strict = (shape) => z.object(shape).strict();
 const background = (promise, label) => Promise.resolve(promise).catch((err) => console.error(`[${label}] ${err.message}`));
+const ownerOnly = (req) => { if (req.user.role !== 'owner') throw new HttpError(403, 'Only the business owner can manage this.'); };
 
 const me = (u) => ({ user: { id: u.id, name: u.name, email: u.email, role: u.role }, business: { id: u.Business.id, name: u.Business.name, currency: u.Business.currency } });
 const webBase = () => config.appOrigin;
@@ -57,19 +59,15 @@ r.post('/register', wrap(async (req, res) => {
     await user.update({ emailVerifiedAt: new Date() });
     return res.status(201).json({ message: 'Account created. You can sign in now.', emailVerified: true });
   }
-  let emailSent = true;
-  try {
-    await sendVerificationEmail(user);
-  } catch (err) {
-    emailSent = false;
+  const code = createVerificationCode();
+  await user.update({ tokenHash: tokenHash(code), tokenExpiresAt: new Date(Date.now() + VERIFICATION_CODE_TTL_MS), tokenPurpose: PURPOSES.verify });
+  background(sendVerificationCode(user.email, code).catch((err) => {
     console.error(`[email] verification code was not delivered to ${user.email}: ${err.message}`);
-  }
+  }), 'email');
   res.status(201).json({
-    message: emailSent
-      ? 'Check your email for a 6-digit verification code before signing in.'
-      : 'Account created, but we could not email your code yet. Try "Resend code" in a moment.',
+    message: 'Check your email for a 6-digit verification code before signing in.',
     emailVerified: false,
-    emailSent,
+    emailSent: true,
   });
 }));
 
@@ -81,8 +79,10 @@ const loginSchema = strict({
 r.post('/login', wrap(async (req, res) => {
   const d = parse(loginSchema, req.body);
   const user = await User.findOne({ where: { email: d.email }, include: [{ model: Business }] });
-  const ok = await bcrypt.compare(d.password, user ? user.passwordHash : DUMMY);
-  if (!user || !ok) throw new HttpError(401, 'Email or password is incorrect.');
+  if (!user) throw new HttpError(401, 'No account found with this email.', { email: 'No account found with this email.' });
+  const ok = await bcrypt.compare(d.password, user.passwordHash);
+  if (!ok) throw new HttpError(401, 'Password is incorrect.', { password: 'Password is incorrect.' });
+  if (user.active === false) throw new HttpError(403, 'This account has been deactivated. Contact the business owner.');
   if (emailVerificationRequired() && !user.emailVerifiedAt) throw new HttpError(403, 'Enter the 6-digit code we emailed you before signing in.');
   background(auditEvent(req, 'auth.login', { userId: user.id, businessId: user.businessId, entity: 'user', entityId: user.id }), 'audit');
   res.cookie('tf_token', signToken(user), cookieOpts).json(me(user));
@@ -106,13 +106,12 @@ r.post('/resend-verification', wrap(async (req, res) => {
   const { email } = parse(strict({ email: emailSchema }), req.body);
   const user = await User.findOne({ where: { email } });
   if (user && emailVerificationRequired() && !user.emailVerifiedAt) {
-    try {
-      await sendVerificationEmail(user);
-    } catch (err) {
+    const code = createVerificationCode();
+    await user.update({ tokenHash: tokenHash(code), tokenExpiresAt: new Date(Date.now() + VERIFICATION_CODE_TTL_MS), tokenPurpose: PURPOSES.verify });
+    background(sendVerificationCode(user.email, code).catch((err) => {
       console.error(`[email] verification resend failed for user ${user.id}: ${err.message}`);
-      throw new HttpError(502, 'We could not send the code right now. Try again in a moment.');
-    }
-    await auditEvent(req, 'auth.verification_resent', { userId: user.id, businessId: user.businessId, entity: 'user', entityId: user.id });
+    }), 'email');
+    background(auditEvent(req, 'auth.verification_resent', { userId: user.id, businessId: user.businessId, entity: 'user', entityId: user.id }), 'audit');
   }
   res.json({ message: 'If that email needs verification, a new 6-digit code is on its way.' });
 }));
@@ -122,12 +121,10 @@ r.post('/forgot-password', wrap(async (req, res) => {
   const user = await User.findOne({ where: { email } });
   if (user) {
     const token = await issueToken(user, PURPOSES.reset);
-    await auditEvent(req, 'auth.password_reset_requested', { userId: user.id, businessId: user.businessId, entity: 'user', entityId: user.id });
-    try {
-      await sendAccountEmail(email, 'Reset your TailorFlow password', `${webBase()}/reset-password#token=${token}`);
-    } catch (err) {
+    background(auditEvent(req, 'auth.password_reset_requested', { userId: user.id, businessId: user.businessId, entity: 'user', entityId: user.id }), 'audit');
+    background(sendAccountEmail(email, 'Reset your TailorFlow password', `${webBase()}/reset-password#token=${token}`).catch((err) => {
       console.error(`[email] password reset delivery failed for user ${user.id}: ${err.message}`);
-    }
+    }), 'email');
   }
   res.json({ message: 'If that email is registered, a password reset link is on its way.' });
 }));
@@ -148,18 +145,66 @@ r.post('/logout', optionalAuth, wrap(async (req, res) => {
 }));
 r.get('/me', requireAuth, (req, res) => res.json(me(req.user)));
 
+r.patch('/profile', requireAuth, wrap(async (req, res) => {
+  const d = parse(strict({ name: z.string().trim().min(2, 'Enter your name.').max(100) }), req.body);
+  await req.user.update({ name: d.name });
+  await auditEvent(req, 'auth.profile_update', { userId: req.user.id, businessId: req.businessId, entity: 'user', entityId: req.user.id });
+  const user = await User.findByPk(req.user.id, { include: [{ model: Business }] });
+  res.json(me(user));
+}));
+
+r.post('/change-password', requireAuth, wrap(async (req, res) => {
+  const d = parse(strict({ currentPassword: z.string().min(1).max(72), newPassword: passwordSchema }), req.body);
+  const ok = await bcrypt.compare(d.currentPassword, req.user.passwordHash);
+  if (!ok) throw new HttpError(400, 'Current password is incorrect.', { currentPassword: 'Current password is incorrect.' });
+  await req.user.update({ passwordHash: await bcrypt.hash(d.newPassword, BCRYPT_ROUNDS), tokenVersion: req.user.tokenVersion + 1 });
+  await auditEvent(req, 'auth.password_change', { userId: req.user.id, businessId: req.businessId, entity: 'user', entityId: req.user.id });
+  res.clearCookie('tf_token', { ...cookieOpts, maxAge: undefined }).json({ message: 'Password changed. Please sign in again.' });
+}));
+
+r.patch('/business', requireAuth, wrap(async (req, res) => {
+  ownerOnly(req);
+  const d = parse(strict({ name: z.string().trim().min(2, 'Enter your business name.').max(120), currency: z.enum(CURRENCIES) }), req.body);
+  await req.business.update(d);
+  await auditEvent(req, 'business.update', { userId: req.user.id, businessId: req.businessId, entity: 'business', entityId: req.businessId, meta: d });
+  const user = await User.findByPk(req.user.id, { include: [{ model: Business }] });
+  res.json(me(user));
+}));
+
 r.post('/staff', requireAuth, wrap(async (req, res) => {
-  if (req.user.role !== 'owner') throw new HttpError(403, 'Only the business owner can manage staff.');
+  ownerOnly(req);
   const d = parse(strict({ name: z.string().trim().min(2).max(100), email: emailSchema, password: passwordSchema }), req.body);
   if (await User.findOne({ where: { email: d.email } })) throw new HttpError(409, 'An account with this email already exists.');
   const user = await User.create({ businessId: req.businessId, name: d.name, email: d.email, passwordHash: await bcrypt.hash(d.password, BCRYPT_ROUNDS), role: 'staff', emailVerifiedAt: new Date() });
   await auditEvent(req, 'auth.staff_create', { userId: user.id, businessId: req.businessId, entity: 'user', entityId: user.id, meta: { role: 'staff' } });
-  res.status(201).json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+  res.status(201).json({ user: { id: user.id, name: user.name, email: user.email, role: user.role, active: user.active } });
 }));
 r.get('/staff', requireAuth, wrap(async (req, res) => {
-  if (req.user.role !== 'owner') throw new HttpError(403, 'Only the business owner can manage staff.');
-  const users = await User.findAll({ where: { businessId: req.businessId }, attributes: ['id', 'name', 'email', 'role', 'emailVerifiedAt'], order: [['createdAt', 'ASC']] });
+  ownerOnly(req);
+  const users = await User.findAll({ where: { businessId: req.businessId }, attributes: ['id', 'name', 'email', 'role', 'active', 'emailVerifiedAt'], order: [['createdAt', 'ASC']] });
   res.json({ users });
+}));
+
+r.patch('/staff/:id', requireAuth, wrap(async (req, res) => {
+  ownerOnly(req);
+  const d = parse(strict({ active: z.boolean().optional(), password: passwordSchema.optional() }).refine((v) => v.active !== undefined || v.password, 'Nothing to update.'), req.body);
+  const staff = await User.findOne({ where: { id: req.params.id, businessId: req.businessId, role: 'staff' } });
+  if (!staff) throw new HttpError(404, 'Staff account not found.');
+  const patch = {};
+  if (d.active !== undefined) { patch.active = d.active; if (!d.active) patch.tokenVersion = staff.tokenVersion + 1; }
+  if (d.password) { patch.passwordHash = await bcrypt.hash(d.password, BCRYPT_ROUNDS); patch.tokenVersion = (patch.tokenVersion ?? staff.tokenVersion) + 1; }
+  await staff.update(patch);
+  await auditEvent(req, 'auth.staff_update', { userId: staff.id, businessId: req.businessId, entity: 'user', entityId: staff.id, meta: { active: patch.active, passwordReset: !!d.password } });
+  res.json({ user: { id: staff.id, name: staff.name, email: staff.email, role: staff.role, active: staff.active } });
+}));
+
+r.delete('/staff/:id', requireAuth, wrap(async (req, res) => {
+  ownerOnly(req);
+  const staff = await User.findOne({ where: { id: req.params.id, businessId: req.businessId, role: 'staff' } });
+  if (!staff) throw new HttpError(404, 'Staff account not found.');
+  await staff.destroy();
+  await auditEvent(req, 'auth.staff_delete', { userId: staff.id, businessId: req.businessId, entity: 'user', entityId: staff.id });
+  res.json({ ok: true });
 }));
 
 module.exports = r;

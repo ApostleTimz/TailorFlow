@@ -45,6 +45,7 @@ const User = sequelize.define('User', {
   email: { type: T.STRING(254), allowNull: false, unique: true },
   passwordHash: { type: T.STRING(100), allowNull: false },
   role: { type: T.STRING(10), allowNull: false, defaultValue: 'owner' },
+  active: { type: T.BOOLEAN, allowNull: false, defaultValue: true },
   emailVerifiedAt: T.DATE,
   tokenHash: T.STRING(64),
   tokenExpiresAt: T.DATE,
@@ -143,12 +144,16 @@ async function initDb() {
   if (config.dbSync) await sequelize.sync();
   const idx = [
     'CREATE INDEX IF NOT EXISTS customers_biz_idx ON customers (business_id, archived, name)',
+    'CREATE INDEX IF NOT EXISTS customers_biz_created_idx ON customers (business_id, created_at)',
     'CREATE INDEX IF NOT EXISTS measurements_cust_idx ON measurements (customer_id, gender, version DESC)',
     'CREATE UNIQUE INDEX IF NOT EXISTS measurement_designs_position ON measurement_designs (measurement_id, position)',
     'CREATE INDEX IF NOT EXISTS orders_biz_idx ON orders (business_id, status, due_date)',
+    'CREATE INDEX IF NOT EXISTS orders_biz_created_idx ON orders (business_id, created_at)',
     'CREATE UNIQUE INDEX IF NOT EXISTS orders_ref_unique ON orders (business_id, reference)',
     'CREATE INDEX IF NOT EXISTS payments_order_idx ON payments (order_id)',
+    'CREATE INDEX IF NOT EXISTS payments_biz_paid_idx ON payments (business_id, paid_at)',
     'CREATE UNIQUE INDEX IF NOT EXISTS payments_one_reversal ON payments (reverses_id) WHERE reverses_id IS NOT NULL',
+    'CREATE INDEX IF NOT EXISTS expenses_biz_spent_idx ON expenses (business_id, spent_at)',
   ];
   for (const q of idx) await sequelize.query(q);
 }

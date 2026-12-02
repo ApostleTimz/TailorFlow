@@ -35,7 +35,7 @@ async function authenticate(req) {
   try { payload = jwt.verify(token, SECRET, verifyOptions); } catch { throw new HttpError(401, 'Your session has expired. Please sign in again.'); }
   if (payload.typ !== 'access' || !payload.jti || !payload.sub) throw new HttpError(401, 'Your session has expired. Please sign in again.');
   const user = await User.findByPk(payload.sub, { include: [{ model: Business }] });
-  if (!user || payload.ver !== user.tokenVersion) throw new HttpError(401, 'Your session has expired. Please sign in again.');
+  if (!user || payload.ver !== user.tokenVersion || !user.active) throw new HttpError(401, 'Your session has expired. Please sign in again.');
   req.user = user; req.businessId = user.businessId; req.business = user.Business;
   return user;
 }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, useQuery } from '../api.js';
+import { api } from '../api.js';
+import { usePagedQuery } from '../lib/usePagedQuery.js';
 import { Button, Empty, ErrorNote, Field, Page, PageHeader, Spinner } from '../ui.jsx';
 
 export function CustomerForm({ initial = {}, onSaved, onCancel, submitLabel = 'Save customer' }) {
@@ -32,7 +33,7 @@ export default function Customers() {
   const [adding, setAdding] = useState(false);
   const nav = useNavigate();
   useEffect(() => { const t = setTimeout(() => setDq(q), 250); return () => clearTimeout(t); }, [q]);
-  const { data, error, loading, reload } = useQuery(`/customers?q=${encodeURIComponent(dq)}${archived ? '&archived=1' : ''}`);
+  const { rows, error, loading, loadingMore, nextCursor, reload, loadMore } = usePagedQuery(`/customers?q=${encodeURIComponent(dq)}${archived ? '&archived=1' : ''}`, 'customers');
 
   return (
     <Page>
@@ -50,13 +51,13 @@ export default function Customers() {
         <input className="input max-w-md" type="search" placeholder="Search by name or phone" aria-label="Search customers" value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} className="h-5 w-5 accent-bronze" /> Show archived</label>
       </div>
-      {loading && !data && <Spinner />}
+      {loading && !rows.length && <Spinner />}
       <ErrorNote error={error} onRetry={reload} />
-      {data && (data.customers.length === 0
-        ? <Empty title={dq ? 'No matching customers' : 'No customers yet'}>{dq ? 'Try a different name or number.' : 'Add your first customer to get started.'}</Empty>
-        : (
+      {!loading && !rows.length && !error && <Empty title={dq ? 'No matching customers' : 'No customers yet'}>{dq ? 'Try a different name or number.' : 'Add your first customer to get started.'}</Empty>}
+      {rows.length > 0 && (
+        <>
           <motion.ul className="divide-y divide-ivory-300 overflow-hidden rounded-2xl border border-ivory-300 bg-white/70" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.03 } } }}>
-            {data.customers.map((c) => (
+            {rows.map((c) => (
               <motion.li key={c.id} variants={{ h: { opacity: 0, x: -8 }, s: { opacity: 1, x: 0 } }}>
                 <Link to={`/app/customers/${c.id}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-ivory-200">
                   <span className="font-semibold text-espresso">{c.name}</span><span className="text-charcoal/70">{c.phone || 'No phone'}</span>
@@ -64,7 +65,9 @@ export default function Customers() {
               </motion.li>
             ))}
           </motion.ul>
-        ))}
+          {nextCursor && <div className="mt-4 flex justify-center"><Button variant="ghost" onClick={loadMore} disabled={loadingMore}>{loadingMore ? 'Loading...' : 'Load more'}</Button></div>}
+        </>
+      )}
     </Page>
   );
 }

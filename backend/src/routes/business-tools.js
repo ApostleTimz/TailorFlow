@@ -25,7 +25,20 @@ const inventorySchema = z.object({
 }).strict();
 const inventoryPatchSchema = inventorySchema.partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update.');
 
-r.get('/expenses', wrap(async (req, res) => res.json({ expenses: await Expense.findAll({ where: { businessId: req.businessId }, order: [['spentAt', 'DESC'], ['createdAt', 'DESC']], limit: 500 }) })));
+const paged = (keys) => z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  cursor: z.string().optional(),
+}).strict();
+
+r.get('/expenses', wrap(async (req, res) => {
+  const { limit = 30, cursor } = parse(paged(['spentAt', 'createdAt']), req.query);
+  const where = { businessId: req.businessId };
+  if (cursor) where.createdAt = { [Op.lt]: new Date(cursor) };
+  const rows = await Expense.findAll({ where, order: [['spentAt', 'DESC'], ['createdAt', 'DESC']], limit: limit + 1 });
+  const hasMore = rows.length > limit;
+  const expenses = hasMore ? rows.slice(0, limit) : rows;
+  res.json({ expenses, nextCursor: hasMore ? expenses[expenses.length - 1].createdAt.toISOString() : null });
+}));
 
 r.post('/expenses', wrap(async (req, res) => {
   const expense = await Expense.create({ ...parse(expenseSchema, req.body), businessId: req.businessId });
@@ -41,7 +54,15 @@ r.delete('/expenses/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-r.get('/inventory', wrap(async (req, res) => res.json({ items: await InventoryItem.findAll({ where: { businessId: req.businessId }, order: [['name', 'ASC']], limit: 500 }) })));
+r.get('/inventory', wrap(async (req, res) => {
+  const { limit = 30, cursor } = parse(paged(['name']), req.query);
+  const where = { businessId: req.businessId };
+  if (cursor) where.name = { [Op.gt]: cursor };
+  const rows = await InventoryItem.findAll({ where, order: [['name', 'ASC']], limit: limit + 1 });
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  res.json({ items, nextCursor: hasMore ? items[items.length - 1].name : null });
+}));
 
 r.post('/inventory', wrap(async (req, res) => {
   const item = await InventoryItem.create({ ...parse(inventorySchema, req.body), businessId: req.businessId });

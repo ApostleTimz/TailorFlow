@@ -1,20 +1,26 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 import { Spinner } from './ui.jsx';
-import Landing from './pages/Landing.jsx';
-import { Login, Register, VerifyEmail, AccountAction } from './pages/Auth.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import Customers from './pages/Customers.jsx';
-import CustomerDetail from './pages/CustomerDetail.jsx';
-import MeasurementForm from './pages/MeasurementForm.jsx';
-import Orders from './pages/Orders.jsx';
-import NewOrder from './pages/NewOrder.jsx';
-import OrderDetail from './pages/OrderDetail.jsx';
-import BusinessTools from './pages/BusinessTools.jsx';
-import Legal from './pages/Legal.jsx';
-import Receipt from './pages/Receipt.jsx';
+
+const lazyPage = (loader, name) => lazy(() => loader().then((m) => ({ default: name ? m[name] : m.default })));
+const Landing = lazyPage(() => import('./pages/Landing.jsx'));
+const Login = lazyPage(() => import('./pages/Auth.jsx'), 'Login');
+const Register = lazyPage(() => import('./pages/Auth.jsx'), 'Register');
+const VerifyEmail = lazyPage(() => import('./pages/Auth.jsx'), 'VerifyEmail');
+const AccountAction = lazyPage(() => import('./pages/Auth.jsx'), 'AccountAction');
+const Dashboard = lazyPage(() => import('./pages/Dashboard.jsx'));
+const Customers = lazyPage(() => import('./pages/Customers.jsx'));
+const CustomerDetail = lazyPage(() => import('./pages/CustomerDetail.jsx'));
+const MeasurementForm = lazyPage(() => import('./pages/MeasurementForm.jsx'));
+const Orders = lazyPage(() => import('./pages/Orders.jsx'));
+const NewOrder = lazyPage(() => import('./pages/NewOrder.jsx'));
+const OrderDetail = lazyPage(() => import('./pages/OrderDetail.jsx'));
+const BusinessTools = lazyPage(() => import('./pages/BusinessTools.jsx'));
+const Legal = lazyPage(() => import('./pages/Legal.jsx'));
+const Receipt = lazyPage(() => import('./pages/Receipt.jsx'));
+const Settings = lazyPage(() => import('./pages/Settings.jsx'));
 
 function Protected() {
   const { session } = useAuth();
@@ -57,7 +63,7 @@ function Shell() {
   const loc = useLocation();
   const [navOpen, setNavOpen] = useState(false);
   const closeNav = () => setNavOpen(false);
-  const links = user.role === 'owner' ? [...nav, ['/app/staff', 'Staff']] : nav;
+  const links = user.role === 'owner' ? [...nav, ['/app/staff', 'Staff'], ['/app/settings', 'Settings']] : [...nav, ['/app/settings', 'Settings']];
   useEffect(() => { closeNav(); }, [loc.pathname]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') closeNav(); };
@@ -79,30 +85,33 @@ function Shell() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Landing />} />
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
-      <Route path="/forgot-password" element={<AccountAction mode="forgot" />} />
-      <Route path="/reset-password" element={<AccountAction mode="reset" />} />
-      <Route path="/verify-email" element={<VerifyEmail />} />
-      <Route path="/privacy" element={<Legal kind="privacy" />} />
-      <Route path="/terms" element={<Legal kind="terms" />} />
-      <Route path="/app" element={<Protected />}>
-        <Route index element={<Dashboard />} />
-        <Route path="customers" element={<Customers />} />
-        <Route path="customers/:id" element={<CustomerDetail />} />
-        <Route path="customers/:id/measure" element={<MeasurementForm />} />
-        <Route path="orders" element={<Orders />} />
-        <Route path="orders/new" element={<NewOrder />} />
-        <Route path="orders/:id" element={<OrderDetail />} />
-        <Route path="orders/:id/receipt" element={<Receipt />} />
-        <Route path="calendar" element={<BusinessTools mode="calendar" />} />
-        <Route path="expenses" element={<BusinessTools mode="expenses" />} />
-        <Route path="inventory" element={<BusinessTools mode="inventory" />} />
-        <Route path="staff" element={<BusinessTools mode="staff" />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<Spinner />}>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<AccountAction mode="forgot" />} />
+        <Route path="/reset-password" element={<AccountAction mode="reset" />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/privacy" element={<Legal kind="privacy" />} />
+        <Route path="/terms" element={<Legal kind="terms" />} />
+        <Route path="/app" element={<Protected />}>
+          <Route index element={<Dashboard />} />
+          <Route path="customers" element={<Customers />} />
+          <Route path="customers/:id" element={<CustomerDetail />} />
+          <Route path="customers/:id/measure" element={<MeasurementForm />} />
+          <Route path="orders" element={<Orders />} />
+          <Route path="orders/new" element={<NewOrder />} />
+          <Route path="orders/:id" element={<OrderDetail />} />
+          <Route path="orders/:id/receipt" element={<Receipt />} />
+          <Route path="calendar" element={<BusinessTools mode="calendar" />} />
+          <Route path="expenses" element={<BusinessTools mode="expenses" />} />
+          <Route path="inventory" element={<BusinessTools mode="inventory" />} />
+          <Route path="staff" element={<BusinessTools mode="staff" />} />
+          <Route path="settings" element={<Settings />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

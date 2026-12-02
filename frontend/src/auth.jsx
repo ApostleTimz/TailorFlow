@@ -14,6 +14,8 @@ export function AuthProvider({ children }) {
     login: async (b) => setSession(await api('/auth/login', { method: 'POST', body: b })),
     register: async (b) => api('/auth/register', { method: 'POST', body: b }),
     logout: async () => { await api('/auth/logout', { method: 'POST' }).catch(() => {}); setSession(null); },
+    refresh: async () => setSession(await api('/auth/me')),
+    setSession,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

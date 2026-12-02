@@ -50,7 +50,7 @@ r.get('/', wrap(async (req, res) => {
   const soon = iso(new Date(now.getTime() + 7 * 864e5));
   const open = { businessId: b, status: { [Op.notIn]: ['delivered', 'cancelled'] } };
 
-  const [activeOrders, customers, received, due, overdue, dueSoon] = await Promise.all([
+  const [activeOrders, customers, received, due, overdue, dueSoon, overdueCount] = await Promise.all([
     Order.count({ where: open }),
     Customer.count({ where: { businessId: b, archived: false } }),
     Payment.sum('amountMinor', { where: { businessId: b, paidAt: { [Op.gte]: monthStart } } }),
@@ -61,8 +61,8 @@ r.get('/', wrap(async (req, res) => {
       { replacements: { b }, type: QueryTypes.SELECT }),
     Order.findAll({ where: { ...open, dueDate: { [Op.lt]: today } }, include: [{ model: Customer, as: 'customer', attributes: ['id', 'name'] }], order: [['dueDate', 'ASC']], limit: 5 }),
     Order.findAll({ where: { ...open, dueDate: { [Op.between]: [today, soon] } }, include: [{ model: Customer, as: 'customer', attributes: ['id', 'name'] }], order: [['dueDate', 'ASC']], limit: 5 }),
+    Order.count({ where: { ...open, dueDate: { [Op.lt]: today } } }),
   ]);
-  const overdueCount = await Order.count({ where: { ...open, dueDate: { [Op.lt]: today } } });
   res.json({
     activeOrders, customers, overdueCount,
     receivedThisMonthMinor: Number(received || 0),

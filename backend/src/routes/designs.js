@@ -34,7 +34,7 @@ const findMeasurement = async (req, transaction) => {
 const decode = (dataUrl) => {
   const match = /^data:(image\/(jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
   if (!match) throw new HttpError(400, 'Only JPEG, PNG or WebP images are supported.');
-  const compact = match[2].replace(/\s/g, '');
+  const compact = match[3].replace(/\s/g, '');
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact) || compact.length % 4 !== 0) throw new HttpError(400, 'Each image must be a valid JPEG, PNG or WebP under 2 MB.');
   const buffer = Buffer.from(compact, 'base64');
   if (!buffer.length || buffer.toString('base64').replace(/=+$/, '') !== compact.replace(/=+$/, '') || buffer.length > MAX_BYTES) throw new HttpError(400, 'Each image must be a valid JPEG, PNG or WebP under 2 MB.');

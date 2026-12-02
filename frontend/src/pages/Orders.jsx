@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { useQuery } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import { usePagedQuery } from '../lib/usePagedQuery.js';
 import { date, money, stageLabel } from '../lib.js';
-import { Badge, Empty, ErrorNote, LinkButton, Page, PageHeader, Spinner, statusTone } from '../ui.jsx';
+import { Badge, Button, Empty, ErrorNote, LinkButton, Page, PageHeader, Spinner, statusTone } from '../ui.jsx';
 
 const FILTERS = [['active', 'Active'], ['delivered', 'Delivered'], ['cancelled', 'Cancelled'], ['all', 'All']];
 
@@ -14,7 +14,7 @@ export default function Orders() {
   const [dq, setDq] = useState('');
   const { business } = useAuth();
   useEffect(() => { const t = setTimeout(() => setDq(q), 250); return () => clearTimeout(t); }, [q]);
-  const { data, error, loading, reload } = useQuery(`/orders?filter=${filter}&q=${encodeURIComponent(dq)}`);
+  const { rows, error, loading, loadingMore, nextCursor, reload, loadMore } = usePagedQuery(`/orders?filter=${filter}&q=${encodeURIComponent(dq)}`, 'orders');
   return (
     <Page>
       <PageHeader title="Orders" sub="Every garment, due date and balance."><LinkButton to="/app/orders/new">Create order</LinkButton></PageHeader>
@@ -24,21 +24,25 @@ export default function Orders() {
         </div>
         <input className="input max-w-xs" type="search" placeholder="Search order or customer" aria-label="Search orders" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      {loading && !data && <Spinner />}
+      {loading && !rows.length && <Spinner />}
       <ErrorNote error={error} onRetry={reload} />
-      {data && (data.orders.length === 0 ? <Empty title="No orders here">Orders you create will appear in this list.</Empty> : (
-        <motion.ul className="space-y-3" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.04 } } }}>
-          {data.orders.map((o) => (
-            <motion.li key={o.id} variants={{ h: { opacity: 0, y: 8 }, s: { opacity: 1, y: 0 } }}>
-              <Link to={`/app/orders/${o.id}`} className="card flex flex-wrap items-center justify-between gap-3 hover:border-bronze">
-                <span><b className="text-espresso">{o.reference}</b> · {o.customer.name}<span className="block text-sm text-charcoal/70">{o.items.map((i) => i.garment).join(', ')} · due {date(o.dueDate)}</span></span>
-                <span className="flex items-center gap-3"><Badge tone={statusTone(o.status)}>{stageLabel(o.status)}</Badge>
-                  <span className="font-semibold">{o.status === 'cancelled' ? '' : o.balanceMinor > 0 ? `${money(o.balanceMinor, business.currency)} due` : 'Paid'}</span></span>
-              </Link>
-            </motion.li>
-          ))}
-        </motion.ul>
-      ))}
+      {!loading && !rows.length && !error && <Empty title="No orders here">Orders you create will appear in this list.</Empty>}
+      {rows.length > 0 && (
+        <>
+          <motion.ul className="space-y-3" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.04 } } }}>
+            {rows.map((o) => (
+              <motion.li key={o.id} variants={{ h: { opacity: 0, y: 8 }, s: { opacity: 1, y: 0 } }}>
+                <Link to={`/app/orders/${o.id}`} className="card flex flex-wrap items-center justify-between gap-3 hover:border-bronze">
+                  <span><b className="text-espresso">{o.reference}</b> · {o.customer.name}<span className="block text-sm text-charcoal/70">{o.items.map((i) => i.garment).join(', ')} · due {date(o.dueDate)}</span></span>
+                  <span className="flex items-center gap-3"><Badge tone={statusTone(o.status)}>{stageLabel(o.status)}</Badge>
+                    <span className="font-semibold">{o.status === 'cancelled' ? '' : o.balanceMinor > 0 ? `${money(o.balanceMinor, business.currency)} due` : 'Paid'}</span></span>
+                </Link>
+              </motion.li>
+            ))}
+          </motion.ul>
+          {nextCursor && <div className="mt-4 flex justify-center"><Button variant="ghost" onClick={loadMore} disabled={loadingMore}>{loadingMore ? 'Loading...' : 'Load more'}</Button></div>}
+        </>
+      )}
     </Page>
   );
 }

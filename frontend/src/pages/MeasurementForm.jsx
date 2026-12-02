@@ -62,12 +62,12 @@ export default function MeasurementForm() {
     for (const [k, v] of Object.entries(vals)) if (Number(v) > 0) values[k] = Number(v);
     try {
       const created = await api(`/customers/${id}/measurements`, { method: 'POST', body: { gender, unit, values, notes } });
-      let designWarning = false;
+      let designError = null;
       if (designs.length) {
         try { await api(`/measurements/${created.measurement.id}/designs`, { method: 'POST', body: { designs } }); }
-        catch { designWarning = true; }
+        catch (x) { designError = x.message || 'The design images could not be uploaded.'; }
       }
-      nav(`/app/customers/${id}${designWarning ? '?designs=1' : ''}`);
+      nav(`/app/customers/${id}${designError ? '?designs=1' : ''}`, { replace: true, state: designError ? { designError } : undefined });
     } catch (x) { setErr(x); setBusy(false); }
   };
 

@@ -59,8 +59,12 @@ r.get('/', wrap(async (req, res) => {
   else if (f === 'delivered' || f === 'cancelled') where.status = f;
   const q = escapeLike(query.q);
   if (q) where[Op.or] = [{ reference: { [Op.iLike]: `%${q}%` } }, { '$customer.name$': { [Op.iLike]: `%${q}%` } }];
-  const orders = await Order.findAll({ where, include, order: [['dueDate', 'ASC NULLS LAST'], ['createdAt', 'DESC']], limit: 100 });
-  res.json({ orders: orders.map(shape) });
+  const limit = query.limit || 30;
+  if (query.cursor) where.createdAt = { ...(where.createdAt || {}), [Op.lt]: new Date(query.cursor) };
+  const rows = await Order.findAll({ where, include, order: [['createdAt', 'DESC']], limit: limit + 1 });
+  const hasMore = rows.length > limit;
+  const orders = (hasMore ? rows.slice(0, limit) : rows).map(shape);
+  res.json({ orders, nextCursor: hasMore ? orders[orders.length - 1].createdAt : null });
 }));
 
 const orderSchema = z.object({

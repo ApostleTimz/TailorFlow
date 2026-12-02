@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { api, useQuery } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { date, money, stageLabel } from '../lib.js';
@@ -20,6 +20,7 @@ export function MeasurementValues({ m, templates }) {
 export default function CustomerDetail() {
   const { id } = useParams();
   const [search] = useSearchParams();
+  const location = useLocation();
   const { data, error, loading, reload } = useQuery(`/customers/${id}`);
   const tpl = useQuery('/measurement-templates');
   const { business } = useAuth();
@@ -36,7 +37,7 @@ export default function CustomerDetail() {
   return (
     <Page>
       <Link to="/app/customers" className="mb-3 inline-block font-semibold text-bronze-700 hover:underline">Back to customers</Link>
-      {search.get('designs') === '1' && <div className="mb-4 rounded-xl bg-amber-100 p-3 text-amber-900">Measurements were saved, but the design images could not be uploaded. Add them from a measurement below.</div>}
+      {search.get('designs') === '1' && <div className="mb-4 rounded-xl bg-amber-100 p-3 text-amber-900">Measurements were saved, but the design images could not be uploaded.{location.state?.designError ? <span className="mt-1 block text-sm">{location.state.designError}</span> : <span> Add them from a measurement below.</span>}</div>}
       <PageHeader title={c.name} sub={[c.phone, c.email].filter(Boolean).join(' · ') || 'No contact details yet'}>
         {!c.archived && <LinkButton to={`/app/customers/${id}/measure`} variant="ghost">Take measurements</LinkButton>}
         {!c.archived && <LinkButton to={`/app/orders/new?customer=${id}`}>New order</LinkButton>}

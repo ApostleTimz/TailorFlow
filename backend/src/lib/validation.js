@@ -27,11 +27,15 @@ const passwordSchema = z.string().min(8, 'Use at least 8 characters.').max(72, '
 const customerListQuery = z.object({
   q: z.string().trim().max(60).optional().default(''),
   archived: z.enum(['0', '1']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  cursor: z.string().trim().max(120).optional(),
 }).strict();
 
 const orderListQuery = z.object({
   q: z.string().trim().max(60).optional().default(''),
   filter: z.enum(['active', 'delivered', 'cancelled']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  cursor: z.string().datetime().optional(),
 }).strict();
 
 const calendarRange = z.object({ start: dateString, end: dateString }).strict().superRefine((v, ctx) => {

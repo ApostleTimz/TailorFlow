@@ -14,6 +14,9 @@ const migrations = [
   { id: '202611190002_measurement_designs', up: async () => {
     await sequelize.query(`CREATE TABLE IF NOT EXISTS measurement_designs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), business_id uuid NOT NULL REFERENCES businesses(id) ON DELETE CASCADE, measurement_id uuid NOT NULL REFERENCES measurements(id) ON DELETE CASCADE, position integer NOT NULL CHECK (position BETWEEN 1 AND 3), filename varchar(120) NOT NULL, original_name varchar(255) NOT NULL, mime_type varchar(30) NOT NULL, size_bytes integer NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), UNIQUE (measurement_id, position))`);
   } },
+  { id: '202612020001_user_active', up: async () => {
+    await sequelize.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true`);
+  } },
 ];
 async function runMigrations() {
   await sequelize.query('CREATE TABLE IF NOT EXISTS schema_migrations (id varchar(120) PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
