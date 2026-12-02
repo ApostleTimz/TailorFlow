@@ -61,7 +61,9 @@ export default function Dashboard() {
     setReminding(true); setReminderMsg(null);
     try {
       const r = await api('/orders/reminders/balance', { method: 'POST', body: {} });
-      setReminderMsg(`Sent ${r.sent} balance reminder${r.sent === 1 ? '' : 's'}${r.failed ? `, ${r.failed} failed` : ''}.`);
+      const reasons = [...new Set((r.results || []).filter((x) => !x.sent && x.reason).map((x) => x.reason))];
+      const detail = reasons.length ? ` (${reasons.join(', ')})` : '';
+      setReminderMsg(`Sent ${r.sent} balance reminder${r.sent === 1 ? '' : 's'}${r.failed ? `, ${r.failed} failed${detail}` : ''}.`);
       reload();
     } catch (e) { setReminderMsg(e.message); }
     finally { setReminding(false); }
