@@ -67,19 +67,27 @@ r.get('/', wrap(async (req, res) => {
   res.json({ orders, nextCursor: hasMore ? orders[orders.length - 1].createdAt : null });
 }));
 
+const orderItemSchema = z.object({
+  id: z.string().uuid().optional(),
+  garment: z.string().trim().min(2, 'Enter the garment.').max(80),
+  description: z.string().trim().max(500).optional().nullable().transform((v) => v || null),
+  priceMinor: z.number().int().min(0).max(1_000_000_000),
+  quantity: z.number().int().min(1).max(100).default(1),
+}).strict();
 const orderSchema = z.object({
   customerId: z.string().uuid('Choose a customer.'),
   measurementId: z.string().uuid().nullable().optional(),
   dueDate: optionalDate,
   notes: z.string().trim().max(2000).optional().nullable().transform((v) => v || null),
-  items: z.array(z.object({
-    garment: z.string().trim().min(2, 'Enter the garment.').max(80),
-    description: z.string().trim().max(500).optional().nullable().transform((v) => v || null),
-    priceMinor: z.number().int().min(0).max(1_000_000_000),
-    quantity: z.number().int().min(1).max(100).default(1),
-  }).strict()).min(1, 'Add at least one garment.').max(30),
+  items: z.array(orderItemSchema.omit({ id: true })).min(1, 'Add at least one garment.').max(30),
   deposit: z.object({ amountMinor: z.number().int().min(1).max(1_000_000_000), method: z.enum(METHODS) }).strict().nullable().optional(),
 }).strict();
+const orderEditSchema = z.object({
+  measurementId: z.string().uuid().nullable().optional(),
+  dueDate: optionalDate.optional(),
+  notes: z.string().trim().max(2000).optional().nullable().transform((v) => v || null),
+  items: z.array(orderItemSchema).min(1, 'Add at least one garment.').max(30).optional(),
+}).strict().refine((v) => Object.keys(v).length > 0, 'Nothing to update.');
 
 r.post('/', wrap(async (req, res) => {
   const d = parse(orderSchema, req.body);
@@ -117,6 +125,61 @@ r.post('/', wrap(async (req, res) => {
 r.get('/:id', wrap(async (req, res) => {
   const o = await load(req, req.params.id, { include: [measurementInclude(req.businessId)] });
   res.json({ order: shape(o) });
+}));
+
+r.put('/:id', wrap(async (req, res) => {
+  const d = parse(orderEditSchema, req.body);
+  const o = await load(req, req.params.id, { include: [measurementInclude(req.businessId)] });
+  if (o.status === 'cancelled' || o.status === 'delivered') throw new HttpError(409, 'This order can no longer be changed.');
+  if (d.measurementId !== undefined && d.measurementId) {
+    const m = await Measurement.findOne({ where: { id: d.measurementId, customerId: o.customerId, businessId: req.businessId } });
+    if (!m) throw new HttpError(400, 'Those measurements do not belong to this customer.', { measurementId: 'Choose a valid measurement record.' });
+  }
+  const nextItems = d.items;
+  if (nextItems) {
+    const existing = new Map(o.items.map((i) => [i.id, i]));
+    for (const it of nextItems) {
+      if (it.id && !existing.has(it.id)) throw new HttpError(400, 'An item in this order could not be found.', { items: 'Refresh and try again.' });
+    }
+    const total = nextItems.reduce((s, i) => s + i.priceMinor * i.quantity, 0);
+    if (total > 2_000_000_000) throw new HttpError(400, 'The order total is too large.');
+  }
+  await sequelize.transaction(async (transaction) => {
+    if (nextItems) {
+      const total = nextItems.reduce((s, i) => s + i.priceMinor * i.quantity, 0);
+      const paid = (await Payment.sum('amountMinor', { where: { orderId: o.id }, transaction })) || 0;
+      if (total < paid) throw new HttpError(400, 'The order total cannot be less than the amount already paid.', { items: `Total must be at least ${paid} minor units already paid.` });
+    }
+    const patch = {};
+    if (d.dueDate !== undefined) patch.dueDate = d.dueDate;
+    if (d.notes !== undefined) patch.notes = d.notes;
+    if (d.measurementId !== undefined) patch.measurementId = d.measurementId || null;
+    if (nextItems) {
+      const existing = new Map(o.items.map((i) => [i.id, i]));
+      const kept = new Set();
+      const stageItems = [];
+      for (const it of nextItems) {
+        const prev = it.id ? existing.get(it.id) : null;
+        const stage = prev ? prev.stage : (patch.measurementId !== undefined ? (patch.measurementId ? 'measurement_confirmed' : 'new') : (o.measurementId ? 'measurement_confirmed' : 'new'));
+        if (prev) {
+          await prev.update({ garment: it.garment, description: it.description, priceMinor: it.priceMinor, quantity: it.quantity, stage }, { transaction });
+          kept.add(prev.id);
+          stageItems.push(prev);
+        } else {
+          const created = await OrderItem.create({ orderId: o.id, garment: it.garment, description: it.description, priceMinor: it.priceMinor, quantity: it.quantity, stage }, { transaction });
+          stageItems.push(created);
+        }
+      }
+      for (const prev of o.items) {
+        if (!kept.has(prev.id)) await prev.destroy({ transaction });
+      }
+      patch.totalMinor = nextItems.reduce((s, i) => s + i.priceMinor * i.quantity, 0);
+      patch.status = deriveStatus(stageItems);
+    }
+    if (Object.keys(patch).length) await o.update(patch, { transaction });
+    await audit(req, 'order.edit', 'order', o.id, { fields: Object.keys(patch), totalMinor: patch.totalMinor }, transaction);
+  });
+  res.json({ order: shape(await load(req, o.id, { include: [measurementInclude(req.businessId)] })) });
 }));
 
 const reminderSchema = z.object({
