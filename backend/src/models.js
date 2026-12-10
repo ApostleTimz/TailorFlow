@@ -126,6 +126,8 @@ for (const M of [User, Customer, Measurement, MeasurementDesign, Order, Payment,
   Business.hasMany(M, { foreignKey: { name: 'businessId', allowNull: false }, onDelete: 'CASCADE' });
   M.belongsTo(Business, { foreignKey: 'businessId' });
 }
+User.hasMany(AuditLog, { foreignKey: { name: 'userId', allowNull: true } });
+AuditLog.belongsTo(User, { as: 'user', foreignKey: 'userId' });
 Customer.hasMany(Measurement, { as: 'measurements', foreignKey: { name: 'customerId', allowNull: false } });
 Measurement.belongsTo(Customer, { foreignKey: 'customerId' });
 Measurement.hasMany(MeasurementDesign, { as: 'designs', foreignKey: { name: 'measurementId', allowNull: false }, onDelete: 'CASCADE' });

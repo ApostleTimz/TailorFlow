@@ -15,7 +15,7 @@ const clientKey = (req, prefix = '') => {
 };
 
 class HttpError extends Error {
-  constructor(status, message, fields) { super(message); this.status = status; this.fields = fields; }
+  constructor(status, message, fields, code) { super(message); this.status = status; this.fields = fields; this.code = code; }
 }
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -64,7 +64,11 @@ const uuidParams = (router, ...names) => names.forEach((n) =>
   router.param(n, (_req, _res, next, v) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? next() : next(new HttpError(404, 'Not found.')))));
 
 function errorHandler(err, _req, res, _next) {
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, fields: err.fields });
+  if (err instanceof HttpError) {
+    const body = { error: err.message, fields: err.fields };
+    if (err.code) body.code = err.code;
+    return res.status(err.status).json(body);
+  }
   if (err.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ error: 'That record already exists.' });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request body is too large.' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid request.' });

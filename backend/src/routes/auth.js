@@ -83,7 +83,7 @@ r.post('/login', wrap(async (req, res) => {
   const ok = await bcrypt.compare(d.password, user.passwordHash);
   if (!ok) throw new HttpError(401, 'Password is incorrect.', { password: 'Password is incorrect.' });
   if (user.active === false) throw new HttpError(403, 'This account has been deactivated. Contact the business owner.');
-  if (emailVerificationRequired() && !user.emailVerifiedAt) throw new HttpError(403, 'Enter the 6-digit code we emailed you before signing in.');
+  if (emailVerificationRequired() && !user.emailVerifiedAt) throw new HttpError(403, 'Enter the 6-digit code we emailed you before signing in.', undefined, 'EMAIL_NOT_VERIFIED');
   background(auditEvent(req, 'auth.login', { userId: user.id, businessId: user.businessId, entity: 'user', entityId: user.id }), 'audit');
   res.cookie('tf_token', signToken(user), cookieOpts).json(me(user));
 }));
