@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
+import { download } from '../api.js';
 import { usePagedQuery } from '../lib/usePagedQuery.js';
 import { date, money, stageLabel } from '../lib.js';
 import { Badge, Button, Empty, ErrorNote, LinkButton, Page, PageHeader, Spinner, statusTone } from '../ui.jsx';
@@ -17,7 +18,10 @@ export default function Orders() {
   const { rows, error, loading, loadingMore, nextCursor, reload, loadMore } = usePagedQuery(`/orders?filter=${filter}&q=${encodeURIComponent(dq)}`, 'orders');
   return (
     <Page>
-      <PageHeader title="Orders" sub="Every garment, due date and balance."><LinkButton to="/app/orders/new">Create order</LinkButton></PageHeader>
+      <PageHeader title="Orders" sub="Every garment, due date and balance.">
+        <Button variant="ghost" onClick={async()=>{try{await download('/business/export/orders','orders.csv')}catch(e){alert(e.message)}}}>Export CSV</Button>
+        <LinkButton to="/app/orders/new">Create order</LinkButton>
+      </PageHeader>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="flex gap-2" role="group" aria-label="Filter orders">
           {FILTERS.map(([v, l]) => <button key={v} aria-pressed={filter === v} onClick={() => setFilter(v)} className={`rounded-full px-4 py-2 font-semibold ${filter === v ? 'bg-espresso text-ivory' : 'bg-ivory-200'}`}>{l}</button>)}
