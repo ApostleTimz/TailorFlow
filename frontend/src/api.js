@@ -20,10 +20,12 @@ export async function api(path, { method = 'GET', body } = {}) {
 }
 
 export async function download(path, filename) {
-  const res = await fetch(`${BASE}${path}`, { credentials: 'include' });
+  let res;
+  try { res = await fetch(apiUrl(path), { credentials: CREDENTIALS }); }
+  catch { throw new ApiError('No connection. Check your internet and try again.', 0); }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, data.error || 'Could not download file.');
+    throw new ApiError(data.error || 'Could not download file.', res.status, data.fields, data.code);
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
