@@ -84,6 +84,10 @@ function ExpenseInventory({ mode }) {
     e.preventDefault(); setBusy(edit.id); setError(null); const d = Object.fromEntries(new FormData(e.target));
     try { await api(`/business/inventory/${edit.id}`, { method: 'PATCH', body: { ...d, quantity: Number(d.quantity), reorderAt: Number(d.reorderAt), unitCostMinor: Math.round(Number(d.unitCost || 0) * 100) } }); setEdit(null); await q.reload(); } catch (x) { setError(x); } finally { setBusy(null); }
   };
+  const saveExpense = async (e) => {
+    e.preventDefault(); setBusy(edit.id); setError(null); const d = Object.fromEntries(new FormData(e.target));
+    try { await api(`/business/expenses/${edit.id}`, { method: 'PATCH', body: { ...d, amountMinor: Math.round(Number(d.amount) * 100) } }); setEdit(null); await q.reload(); } catch (x) { setError(x); } finally { setBusy(null); }
+  };
   const del = async (id) => {
     if (!window.confirm('Delete this record?')) return;
     setBusy(id); setError(null);
@@ -108,7 +112,13 @@ function ExpenseInventory({ mode }) {
       <section className="card"><h2 className="text-2xl">Recent {isExpense ? 'expenses' : 'stock'}</h2>{q.loading && !q.rows.length ? <Spinner /> : <ErrorNote error={q.error} onRetry={q.reload} />}
         {!q.loading && !q.rows.length && <Empty title={isExpense ? 'No expenses yet' : 'No inventory yet'}>Add your first record.</Empty>}
         <ul className="mt-3 divide-y divide-ivory-300">{q.rows.map((x) => <li key={x.id} className="py-3">
-          {edit?.id === x.id ? <form onSubmit={saveInv} className="grid gap-3 sm:grid-cols-2">
+          {edit?.id === x.id ? (isExpense ? <form onSubmit={saveExpense} className="grid gap-3 sm:grid-cols-2">
+            <Field label="Description"><input className="input" name="description" defaultValue={x.description} required minLength="2" maxLength="180" /></Field>
+            <Field label={`Amount (${business.currency})`}><input className="input" name="amount" type="number" min="0.01" step="0.01" defaultValue={(x.amountMinor || 0) / 100} required /></Field>
+            <Field label="Category"><input className="input" name="category" defaultValue={x.category || ''} maxLength="80" /></Field>
+            <Field label="Date"><input className="input" name="spentAt" type="date" defaultValue={x.spentAt} required /></Field>
+            <div className="flex gap-2 sm:col-span-2"><Button disabled={busy === x.id}>Save</Button><Button type="button" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button></div>
+          </form> : <form onSubmit={saveInv} className="grid gap-3 sm:grid-cols-2">
             <Field label="Name"><input className="input" name="name" defaultValue={x.name} required /></Field>
             <Field label="SKU"><input className="input" name="sku" defaultValue={x.sku || ''} /></Field>
             <Field label="Quantity"><input className="input" name="quantity" type="number" min="0" step="0.01" defaultValue={x.quantity} required /></Field>
@@ -116,9 +126,9 @@ function ExpenseInventory({ mode }) {
             <Field label="Reorder at"><input className="input" name="reorderAt" type="number" min="0" step="0.01" defaultValue={x.reorderAt} required /></Field>
             <Field label={`Unit cost (${business.currency})`}><input className="input" name="unitCost" type="number" min="0" step="0.01" defaultValue={(x.unitCostMinor || 0) / 100} required /></Field>
             <div className="flex gap-2 sm:col-span-2"><Button disabled={busy === x.id}>Save</Button><Button type="button" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button></div>
-          </form> : <div className="flex flex-wrap items-start justify-between gap-3">
+          </form>) : <div className="flex flex-wrap items-start justify-between gap-3">
             <div><b>{x.description || x.name}</b><p className="text-sm text-charcoal/70">{isExpense ? `${x.category || 'Uncategorised'} · ${x.spentAt}` : `${x.quantity} ${x.unit}${Number(x.quantity) <= Number(x.reorderAt) ? ' · Low stock' : ''}`}{!isExpense && x.sku ? ` · ${x.sku}` : ''}</p></div>
-            <div className="flex items-center gap-2"><span className="font-semibold">{isExpense ? money(x.amountMinor, business.currency) : money(x.unitCostMinor, business.currency)}</span>{!isExpense && <Button variant="ghost" className="!px-3 !py-1.5 text-sm" onClick={() => setEdit(x)}>Edit</Button>}<Button variant="danger" className="!px-3 !py-1.5 text-sm" disabled={busy === x.id} onClick={() => del(x.id)}>Delete</Button></div>
+            <div className="flex items-center gap-2"><span className="font-semibold">{isExpense ? money(x.amountMinor, business.currency) : money(x.unitCostMinor, business.currency)}</span><Button variant="ghost" className="!px-3 !py-1.5 text-sm" onClick={() => setEdit(x)}>Edit</Button><Button variant="danger" className="!px-3 !py-1.5 text-sm" disabled={busy === x.id} onClick={() => del(x.id)}>Delete</Button></div>
           </div>}
         </li>)}</ul>
         {q.nextCursor && <div className="mt-4 flex justify-center"><Button variant="ghost" onClick={q.loadMore} disabled={q.loadingMore}>{q.loadingMore ? 'Loading...' : 'Load more'}</Button></div>}
