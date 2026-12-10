@@ -38,11 +38,55 @@ r.get('/', wrap(async (req, res) => {
   res.json({ customers, nextCursor: hasMore ? customers[customers.length - 1].name : null });
 }));
 
+const parseCsv = (text) => {
+  const rows = []; let row = []; let cur = ''; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i], next = text[i + 1];
+    if (q) { if (ch === '"' && next === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && next === '\n') i++; row.push(cur); if (row.some((c) => c.trim())) rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  row.push(cur); if (row.some((c) => c.trim())) rows.push(row);
+  if (!rows.length) return [];
+  const head = rows[0].map((h) => h.trim().toLowerCase());
+  return rows.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
+};
+
 r.post('/', wrap(async (req, res) => {
   const d = parse(customerSchema, req.body);
   const c = await Customer.create({ ...d, businessId: req.businessId });
   await audit(req, 'customer.create', 'customer', c.id, { name: c.name });
   res.status(201).json({ customer: c });
+}));
+
+r.post('/import', wrap(async (req, res) => {
+  const { csv, dryRun } = parse(z.object({ csv: z.string().min(1).max(60000), dryRun: z.boolean().optional() }).strict(), req.body);
+  const rows = parseCsv(csv).slice(0, 500);
+  const errors = []; const prepared = [];
+  for (let i = 0; i < rows.length; i++) {
+    const src = rows[i];
+    const input = { name: src.name || '', phone: src.phone || '', email: src.email || '', address: src.address || '', notes: src.notes || '' };
+    const r = customerSchema.safeParse(input);
+    if (!r.success) { errors.push({ row: i + 2, name: input.name || '(blank)', message: r.error.issues[0]?.message || 'Invalid row.' }); continue; }
+    prepared.push(r.data);
+  }
+  const existing = await Customer.findAll({ where: { businessId: req.businessId }, attributes: ['name', 'phone', 'email'] });
+  const key = (c) => `${String(c.email || '').toLowerCase()}|${String(c.phone || '').replace(/\D/g,'')}|${String(c.name || '').trim().toLowerCase()}`;
+  const seen = new Set(existing.map(key));
+  let created = 0; let skipped = 0;
+  for (const c of prepared) {
+    const k = key(c);
+    if (seen.has(k)) { skipped++; continue; }
+    seen.add(k);
+    if (!dryRun) {
+      const row = await Customer.create({ ...c, businessId: req.businessId });
+      await audit(req, 'customer.import', 'customer', row.id, { name: row.name });
+      created++;
+    } else created++;
+  }
+  res.json({ ok: true, dryRun: !!dryRun, total: rows.length, created, skipped, errors: errors.slice(0, 50) });
 }));
 
 r.get('/:id', wrap(async (req, res) => {

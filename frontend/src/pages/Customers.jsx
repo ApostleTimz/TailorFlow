@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../api.js';
+import { api, download } from '../api.js';
 import { usePagedQuery } from '../lib/usePagedQuery.js';
 import { Button, Empty, ErrorNote, Field, Page, PageHeader, Spinner } from '../ui.jsx';
 
@@ -31,15 +31,33 @@ export default function Customers() {
   const [dq, setDq] = useState('');
   const [archived, setArchived] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState(null);
   const nav = useNavigate();
   useEffect(() => { const t = setTimeout(() => setDq(q), 250); return () => clearTimeout(t); }, [q]);
   const { rows, error, loading, loadingMore, nextCursor, reload, loadMore } = usePagedQuery(`/customers?q=${encodeURIComponent(dq)}${archived ? '&archived=1' : ''}`, 'customers');
+  const importCsv = async (file, dryRun) => {
+    setImportMsg(null); setImporting(true);
+    try {
+      const csv = await file.text();
+      const r = await api('/customers/import', { method: 'POST', body: { csv, dryRun } });
+      setImportMsg(`${dryRun ? 'Preview' : 'Import'}: ${r.created} ${dryRun ? 'to create' : 'created'}, ${r.skipped} duplicates skipped, ${r.errors.length} invalid.${r.errors[0] ? ` First issue: row ${r.errors[0].row} (${r.errors[0].name}) - ${r.errors[0].message}` : ''}`);
+      if (!dryRun) reload();
+    } catch (e) { setImportMsg(e.message || 'Import failed.'); }
+    finally { setImporting(false); }
+  };
 
   return (
     <Page>
       <PageHeader title="Customers" sub="Find anyone by name or phone number.">
+        <label className={"rounded-full border border-bronze/70 px-5 py-2.5 font-semibold text-espresso hover:bg-bronze/10 cursor-pointer " + (importing ? 'opacity-60 pointer-events-none' : '')}>
+          {importing ? 'Importing...' : 'Import CSV'}
+          <input type="file" accept=".csv,text/csv" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value=''; if (f) { if (window.confirm('Import customers from this CSV? Click OK to import, or Cancel to preview only.')) await importCsv(f,false); else await importCsv(f,true); } }} />
+        </label>
+        <Button variant="ghost" onClick={async()=>{try{await download('/business/export/customers','customers.csv')}catch(e){alert(e.message)}}}>Export CSV</Button>
         <Button onClick={() => setAdding((a) => !a)}>{adding ? 'Close' : 'Add customer'}</Button>
       </PageHeader>
+      {importMsg && <p className="mb-4 rounded-xl bg-ivory-200 p-3 text-sm text-charcoal">{importMsg}</p>}
       <AnimatePresence>
         {adding && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
