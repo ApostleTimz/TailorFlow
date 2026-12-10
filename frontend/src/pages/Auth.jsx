@@ -171,7 +171,11 @@ export function Login() {
   const { error, busy, submit } = useSubmit(async (d) => {
     try { await login(d); nav('/app'); }
     catch (err) {
-      if (err.status === 403) { nav(`/verify-email?email=${encodeURIComponent(d.email)}`, { replace: true }); return; }
+      const msg = String(err && err.message || '');
+      if (err && err.status === 403 && (err.code === 'EMAIL_NOT_VERIFIED' || /6-digit code|verify your email/i.test(msg))) {
+        nav(`/verify-email?email=${encodeURIComponent(d.email)}`, { replace: true });
+        return;
+      }
       throw err;
     }
   }, (d) => validateAuth(d, 'login'));
