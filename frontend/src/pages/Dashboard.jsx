@@ -36,6 +36,45 @@ function OrderList({ title, orders, empty }) {
   );
 }
 
+function Assistant() {
+  const [messages, setMessages] = useState([{ role: 'assistant', content: 'Hi! I can help with your business numbers, overdue orders, or how to use TailorFlow. What do you need?' }]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const send = async (e) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || busy) return;
+    const next = [...messages, { role: 'user', content: text }].slice(-10);
+    setMessages(next); setInput(''); setBusy(true); setErr(null);
+    try {
+      const r = await api('/ai/chat', { method: 'POST', body: { messages: next.filter((m) => m.role === 'user' || m.role === 'assistant') } });
+      setMessages((m) => [...m, { role: 'assistant', content: r.reply }].slice(-10));
+    } catch (e) { setErr(e.message || 'AI request failed.'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="card mt-6">
+      <div className="flex items-center justify-between gap-3">
+        <div><h2 className="text-2xl">AI assistant</h2><p className="text-sm text-charcoal/70">Ask about your business or how to use TailorFlow.</p></div>
+      </div>
+      <div className="mt-4 max-h-72 space-y-3 overflow-auto rounded-xl bg-ivory-100 p-3">
+        {messages.map((m, i) => (
+          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${m.role === 'user' ? 'bg-espresso text-ivory' : 'bg-white text-charcoal border border-ivory-300'}`}>{m.content}</div>
+          </div>
+        ))}
+        {busy && <p className="text-sm text-charcoal/60">Thinking...</p>}
+      </div>
+      {err && <p className="mt-2 text-sm text-red-800">{err}</p>}
+      <form onSubmit={send} className="mt-3 flex gap-2">
+        <input className="input flex-1" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask about overdue orders, balances, or what to do next..." maxLength={2000} />
+        <Button disabled={busy || !input.trim()}>{busy ? 'Sending...' : 'Ask'}</Button>
+      </form>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const [months, setMonths] = useState(6);
   const { data, error, loading, reload } = useQuery('/dashboard');
@@ -146,6 +185,7 @@ export default function Dashboard() {
             <OrderList title={`Overdue (${data.overdueCount})`} orders={data.overdue} empty="Nothing overdue. Well done." />
             <OrderList title="Due in the next 7 days" orders={data.dueSoon} empty="No deliveries due this week." />
           </div>
+          <Assistant />
         </>
       )}
     </Page>
