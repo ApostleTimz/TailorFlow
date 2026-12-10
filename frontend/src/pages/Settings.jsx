@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api.js';
+import { api, download } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Button, ErrorNote, Field, Page, PageHeader } from '../ui.jsx';
 
@@ -9,6 +9,30 @@ const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,72}$/;
 
 function FormCard({ title, sub, children }) {
   return <section className="card"><h2 className="text-2xl">{title}</h2>{sub && <p className="mt-1 text-sm text-charcoal/70">{sub}</p>}<div className="mt-4">{children}</div></section>;
+}
+
+function AuditCard() {
+  const [rows, setRows] = useState([]);
+  const [next, setNext] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const load = async (cursor) => {
+    setLoading(true); setError(null);
+    try {
+      const d = await api(`/business/audit${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+      setRows((r) => cursor ? [...r, ...d.logs] : d.logs);
+      setNext(d.nextCursor);
+    } catch (e) { setError(e); } finally { setLoading(false); }
+  };
+  useEffect(() => { load(); }, []);
+  return <FormCard title="Audit log" sub="Recent security and business activity (owner only).">
+    {error && <ErrorNote error={error} />}
+    {loading && !rows.length ? <p className="text-sm text-charcoal/70">Loading...</p> : rows.length ? <ul className="divide-y divide-ivory-300 max-h-96 overflow-auto">{rows.map((l) => <li key={l.id} className="py-2 text-sm">
+      <div className="flex flex-wrap justify-between gap-2"><b className="text-espresso">{l.action}</b><span className="text-charcoal/60">{new Date(l.createdAt).toLocaleString()}</span></div>
+      <p className="text-charcoal/70">{l.user?.name || 'System'}{l.entity ? ` · ${l.entity}` : ''}{l.entityId ? ` · ${l.entityId.slice(0,8)}` : ''}</p>
+    </li>)}</ul> : <p className="text-sm text-charcoal/70">No audit events yet.</p>}
+    {next && <div className="mt-3"><Button variant="ghost" type="button" disabled={loading} onClick={() => load(next)}>{loading ? 'Loading...' : 'Load more'}</Button></div>}
+  </FormCard>;
 }
 
 function useCard(fn, validate) {
@@ -88,6 +112,16 @@ export default function Settings() {
             <Button className="w-full sm:w-auto" disabled={biz.busy}>{biz.busy ? 'Saving...' : 'Save business'}</Button>
           </form>
         </FormCard>}
+
+        {isOwner && <FormCard title="Export records" sub="Download your business data as CSV files.">
+          <div className="flex flex-wrap gap-2">
+            {[['customers', 'Customers'], ['orders', 'Orders'], ['expenses', 'Expenses'], ['inventory', 'Inventory']].map(([kind, label]) => (
+              <Button key={kind} variant="ghost" type="button" onClick={async () => { try { await download(`/business/export/${kind}`, `${kind}.csv`); } catch (e) { alert(e.message); } }}>{label}</Button>
+            ))}
+          </div>
+        </FormCard>}
+
+        {isOwner && <AuditCard />}
       </div>
     </Page>
   );

@@ -5,7 +5,7 @@ const CREDENTIALS = API_BASE ? 'include' : 'same-origin';
 const apiUrl = (path) => `${API_BASE}/api${path}`;
 
 export class ApiError extends Error {
-  constructor(message, status, fields) { super(message); this.status = status; this.fields = fields || {}; }
+  constructor(message, status, fields, code) { super(message); this.status = status; this.fields = fields || {}; this.code = code; }
 }
 
 export async function api(path, { method = 'GET', body } = {}) {
@@ -15,8 +15,21 @@ export async function api(path, { method = 'GET', body } = {}) {
   } catch { throw new ApiError('No connection. Check your internet and try again.', 0); }
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
-  if (!res.ok) throw new ApiError((data && data.error) || 'Something went wrong. Please try again.', res.status, data && data.fields);
+  if (!res.ok) throw new ApiError((data && data.error) || 'Something went wrong. Please try again.', res.status, data && data.fields, data && data.code);
   return data;
+}
+
+export async function download(path, filename) {
+  const res = await fetch(`${BASE}${path}`, { credentials: 'include' });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, data.error || 'Could not download file.');
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
 }
 
 export function useQuery(path) {
