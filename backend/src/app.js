@@ -112,6 +112,7 @@ app.use('/api/customers', require('./routes/customers'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/measurement-templates', require('./measurement-routes'));
 app.use('/api/business', require('./routes/business-tools'));
+app.use('/api/ai', require('./routes/ai'));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
 const dist = path.join(__dirname, '..', '..', 'frontend', 'dist');
