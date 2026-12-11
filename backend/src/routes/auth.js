@@ -130,7 +130,7 @@ r.post('/forgot-password', wrap(async (req, res) => {
 }));
 
 r.post('/reset-password', wrap(async (req, res) => {
-  const d = parse(strict({ token: z.string().regex(/^[a-f0-9]{64}$/, 'That reset link is invalid.').max(64), password: passwordSchema }), req.body);
+  const d = parse(z.object({ token: z.string().regex(/^[a-f0-9]{64}$/, 'That reset link is invalid.').max(64), password: passwordSchema }), req.body);
   const user = await findByToken(d.token, PURPOSES.reset);
   if (!user) throw new HttpError(400, 'That reset link is invalid or has expired.');
   await user.update({ passwordHash: await bcrypt.hash(d.password, BCRYPT_ROUNDS), emailVerifiedAt: user.emailVerifiedAt || new Date(), tokenHash: null, tokenExpiresAt: null, tokenPurpose: null });
