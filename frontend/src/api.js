@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 const API_BASE = String(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const CREDENTIALS = API_BASE ? 'include' : 'same-origin';
 const apiUrl = (path) => `${API_BASE}/api${path}`;
+export const assetUrl = (path) => `${API_BASE}${path}`;
 
 export class ApiError extends Error {
   constructor(message, status, fields, code) { super(message); this.status = status; this.fields = fields || {}; this.code = code; }

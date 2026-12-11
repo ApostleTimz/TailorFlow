@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { api } from '../api.js';
+import { api, assetUrl } from '../api.js';
 import { Button } from '../ui.jsx';
 
 const MAX = 3;
@@ -78,7 +78,7 @@ export function DesignGallery({ measurement, onChanged }) {
       {error && <p className="mt-2 text-sm text-red-800" role="alert">{error.message}</p>}
       {designs.length > 0 && <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">{designs.map((d) => (
         <figure key={d.id} className="overflow-hidden rounded-xl border border-ivory-300">
-          <img src={`/api/designs/${d.id}`} alt={d.originalName} loading="lazy" className="h-32 w-full object-cover" />
+          <img src={assetUrl(`/api/designs/${d.id}`)} alt={d.originalName} loading="lazy" crossOrigin="use-credentials" className="h-32 w-full object-cover" />
           <figcaption className="flex items-center justify-between gap-2 bg-ivory-200 px-2 py-1 text-xs">
             <span className="truncate">{d.originalName}</span>
             <button type="button" onClick={() => remove(d)} className="font-semibold text-red-800">Remove</button>
