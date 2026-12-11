@@ -36,9 +36,9 @@ export default function Orders() {
           <motion.ul className="space-y-3" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.04 } } }}>
             {rows.map((o) => (
               <motion.li key={o.id} variants={{ h: { opacity: 0, y: 8 }, s: { opacity: 1, y: 0 } }}>
-                <Link to={`/app/orders/${o.id}`} className="card flex flex-wrap items-center justify-between gap-3 hover:border-bronze">
-                  <span><b className="text-espresso">{o.reference}</b> · {o.customer.name}<span className="block text-sm text-charcoal/70">{o.items.map((i) => i.garment).join(', ')} · due {date(o.dueDate)}</span></span>
-                  <span className="flex items-center gap-3"><Badge tone={statusTone(o.status)}>{stageLabel(o.status)}</Badge>
+                <Link to={`/app/orders/${o.id}`} className="card flex flex-col gap-3 hover:border-bronze sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                  <span className="min-w-0"><b className="text-espresso">{o.reference}</b> · <span className="break-words">{o.customer.name}</span><span className="block text-sm text-charcoal/70 break-words">{o.items.map((i) => i.garment).join(', ')} · due {date(o.dueDate)}</span></span>
+                  <span className="flex flex-wrap items-center gap-2 sm:gap-3"><Badge tone={statusTone(o.status)}>{stageLabel(o.status)}</Badge>
                     <span className="font-semibold">{o.status === 'cancelled' ? '' : o.balanceMinor > 0 ? `${money(o.balanceMinor, business.currency)} due` : 'Paid'}</span></span>
                 </Link>
               </motion.li>

@@ -53,15 +53,17 @@ function Calendar() {
   const cal = useQuery(`/business/calendar?start=${dates.start}&end=${dates.end}`);
   const byDay = {}; for (const o of cal.data?.orders || []) (byDay[o.dueDate] ||= []).push(o);
   return <Page><PageHeader title="Delivery calendar" sub="Orders grouped by their due date." /><div className="card">
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+    <div className="mb-4 flex flex-wrap items-center gap-2 sm:justify-between">
       <Button variant="ghost" onClick={() => { const [y, m] = month.split('-').map(Number); setMonth(dateInput(new Date(y, m - 2, 1))); }}>Previous</Button>
-      <input aria-label="Calendar month" className="input max-w-48" type="month" value={month.slice(0, 7)} onChange={(e) => setMonth(`${e.target.value}-01`)} />
+      <input aria-label="Calendar month" className="input w-full max-w-48" type="month" value={month.slice(0, 7)} onChange={(e) => setMonth(`${e.target.value}-01`)} />
       <Button variant="ghost" onClick={() => { const [y, m] = month.split('-').map(Number); setMonth(dateInput(new Date(y, m, 1))); }}>Next</Button>
     </div>
     {cal.loading ? <Spinner /> : <ErrorNote error={cal.error} onRetry={cal.reload} />}
-    <div className="grid grid-cols-7 gap-1 text-center text-sm">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => <b key={x} className="p-2">{x}</b>)}
-      {Array.from({ length: dates.offset }, (_, i) => <div key={`e${i}`} />)}
-      {Array.from({ length: dates.days }, (_, i) => { const day = String(i + 1).padStart(2, '0'), key = `${month.slice(0, 7)}-${day}`; return <div key={key} className="min-h-24 rounded-lg border border-ivory-300 p-1 text-left"><b>{i + 1}</b>{(byDay[key] || []).map((o) => <Link key={o.id} className="mt-1 block truncate rounded bg-bronze/25 px-1 text-xs" to={`/app/orders/${o.id}`}>{o.reference} {o.customer.name}</Link>)}</div>; })}
+    <div className="overflow-x-auto -mx-1 px-1">
+      <div className="min-w-[42rem] grid grid-cols-7 gap-1 text-center text-sm">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => <b key={x} className="p-2">{x}</b>)}
+        {Array.from({ length: dates.offset }, (_, i) => <div key={`e${i}`} />)}
+        {Array.from({ length: dates.days }, (_, i) => { const day = String(i + 1).padStart(2, '0'), key = `${month.slice(0, 7)}-${day}`; return <div key={key} className="min-h-24 rounded-lg border border-ivory-300 p-1 text-left"><b>{i + 1}</b>{(byDay[key] || []).map((o) => <Link key={o.id} className="mt-1 block truncate rounded bg-bronze/25 px-1 text-xs" to={`/app/orders/${o.id}`}>{o.reference} {o.customer.name}</Link>)}</div>; })}
+      </div>
     </div></div></Page>;
 }
 

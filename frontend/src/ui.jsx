@@ -32,9 +32,9 @@ export const Page = ({ children }) => (
 );
 
 export const PageHeader = ({ title, children, sub }) => (
-  <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-    <div><h1 className="text-3xl md:text-4xl">{title}</h1>{sub && <p className="mt-1 text-charcoal/70">{sub}</p>}</div>
-    <div className="flex flex-wrap gap-2">{children}</div>
+  <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+    <div className="min-w-0"><h1 className="text-3xl md:text-4xl break-words">{title}</h1>{sub && <p className="mt-1 text-charcoal/70 break-words">{sub}</p>}</div>
+    {children ? <div className="flex flex-wrap gap-2">{children}</div> : null}
   </div>
 );
 

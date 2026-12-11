@@ -77,8 +77,8 @@ export default function Customers() {
           <motion.ul className="divide-y divide-ivory-300 overflow-hidden rounded-2xl border border-ivory-300 bg-white/70" initial="h" animate="s" variants={{ s: { transition: { staggerChildren: 0.03 } } }}>
             {rows.map((c) => (
               <motion.li key={c.id} variants={{ h: { opacity: 0, x: -8 }, s: { opacity: 1, x: 0 } }}>
-                <Link to={`/app/customers/${c.id}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-ivory-200">
-                  <span className="font-semibold text-espresso">{c.name}</span><span className="text-charcoal/70">{c.phone || 'No phone'}</span>
+                <Link to={`/app/customers/${c.id}`} className="flex flex-col gap-1 px-4 py-4 hover:bg-ivory-200 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
+                  <span className="font-semibold text-espresso break-words">{c.name}</span><span className="text-charcoal/70 break-words">{c.phone || 'No phone'}</span>
                 </Link>
               </motion.li>
             ))}

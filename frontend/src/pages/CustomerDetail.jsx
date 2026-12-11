@@ -11,7 +11,7 @@ export function MeasurementValues({ m, templates }) {
   const fields = (templates && templates[m.gender]) || [];
   const rows = fields.filter((f) => m.values[f.key] != null);
   return (
-    <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
+    <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
       {rows.map((f) => <div key={f.key} className="flex justify-between gap-2 border-b border-ivory-300 py-1"><dt className="text-charcoal/75">{f.label}</dt><dd className="font-semibold">{m.values[f.key]} {m.unit}</dd></div>)}
     </dl>
   );

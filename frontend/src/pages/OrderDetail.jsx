@@ -135,8 +135,8 @@ export default function OrderDetail() {
               <li key={it.id} className="py-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div><b className="text-espresso">{it.garment}</b>{it.quantity > 1 && ` × ${it.quantity}`}<span className="ml-2 text-charcoal/70">{money(it.priceMinor * it.quantity, c)}</span>{it.description && <p className="text-sm text-charcoal/70">{it.description}</p>}</div>
-                  <label className="text-sm font-semibold">Stage
-                    <select disabled={closed} className="input ml-2 !w-auto" value={it.stage} onChange={(e) => run(() => api(`/orders/${id}/items/${it.id}`, { method: 'PATCH', body: { stage: e.target.value } }))}>
+                  <label className="text-sm font-semibold w-full sm:w-auto">Stage
+                    <select disabled={closed} className="input mt-1 sm:ml-2 sm:mt-0 sm:!w-auto" value={it.stage} onChange={(e) => run(() => api(`/orders/${id}/items/${it.id}`, { method: 'PATCH', body: { stage: e.target.value } }))}>
                       {STAGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
                   </label>
@@ -152,8 +152,8 @@ export default function OrderDetail() {
 
       <section className="card mt-6">
         <h2 className="text-2xl">Payments</h2>
-        <div className="mt-3 grid grid-cols-3 gap-3 text-center">
-          {[['Total', o.totalMinor], ['Paid', o.paidMinor], ['Balance', o.balanceMinor]].map(([l, v]) => <div key={l} className="rounded-xl bg-ivory-200 p-3"><p className="text-sm font-semibold text-charcoal/70">{l}</p><p className="font-serif text-xl text-espresso md:text-2xl">{money(v, c)}</p></div>)}
+        <div className="mt-3 grid grid-cols-1 gap-3 text-center sm:grid-cols-3">
+          {[['Total', o.totalMinor], ['Paid', o.paidMinor], ['Balance', o.balanceMinor]].map(([l, v]) => <div key={l} className="rounded-xl bg-ivory-200 p-3"><p className="text-sm font-semibold text-charcoal/70">{l}</p><p className="font-serif text-xl text-espresso md:text-2xl break-words">{money(v, c)}</p></div>)}
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-ivory-200"><motion.div className="h-full bg-bronze" initial={false} animate={{ width: `${pct}%` }} /></div>
         {!closed && o.balanceMinor > 0 && (

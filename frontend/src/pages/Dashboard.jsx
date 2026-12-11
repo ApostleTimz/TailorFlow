@@ -67,7 +67,7 @@ function Assistant() {
         {busy && <p className="text-sm text-charcoal/60">Thinking...</p>}
       </div>
       {err && <p className="mt-2 text-sm text-red-800">{err}</p>}
-      <form onSubmit={send} className="mt-3 flex gap-2">
+      <form onSubmit={send} className="mt-3 flex flex-col gap-2 sm:flex-row">
         <input className="input flex-1" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask about overdue orders, balances, or what to do next..." maxLength={2000} />
         <Button disabled={busy || !input.trim()}>{busy ? 'Sending...' : 'Ask'}</Button>
       </form>
@@ -119,11 +119,11 @@ export default function Dashboard() {
       {reminderMsg && <p className="mb-4 rounded-xl bg-ivory-200 p-3 text-sm text-charcoal">{reminderMsg}</p>}
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
             {stats.map(([l, v, s], i) => (
-              <motion.div key={l} className="card" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}>
+              <motion.div key={l} className="card min-w-0" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}>
                 <p className="text-sm font-semibold text-charcoal/70">{l}</p>
-                <p className="mt-1 font-serif text-3xl text-espresso">{v}</p>{s && <p className="text-sm text-charcoal/70">{s}</p>}
+                <p className="mt-1 font-serif text-2xl sm:text-3xl text-espresso break-words">{v}</p>{s && <p className="text-sm text-charcoal/70">{s}</p>}
               </motion.div>
             ))}
           </div>
