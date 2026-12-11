@@ -71,7 +71,7 @@ r.post('/register', wrap(async (req, res) => {
   });
 }));
 
-const loginSchema = strict({
+const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(254),
   password: z.string().min(1, 'Enter your password.').max(72).refine((v) => Buffer.byteLength(v, 'utf8') <= 72, 'Enter a valid password.'),
 });
