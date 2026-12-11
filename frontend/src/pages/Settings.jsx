@@ -120,8 +120,6 @@ export default function Settings() {
             ))}
           </div>
         </FormCard>}
-
-        {isOwner && <AuditCard />}
       </div>
     </Page>
   );
